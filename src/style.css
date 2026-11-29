@@ -78,8 +78,25 @@ input:focus-visible, select:focus-visible, button:focus-visible, textarea:focus-
 #song-name { width: 12rem; }
 
 /* ---------------------------------------------------------------- roll */
-.roll-host { overflow-x: auto; padding-bottom: 0.2rem; }
-svg.roll { display: block; user-select: none; touch-action: none; cursor: crosshair; }
+.roll-host { padding-bottom: 0.2rem; }
+.roll-scroll { overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.roll-inner { display: flex; width: max-content; }
+svg.roll-labels { position: sticky; left: 0; z-index: 1; flex: none; background: var(--paper); }
+svg.roll-labels text { font-size: 11px; fill: var(--muted); }
+svg.roll-labels text.c { fill: var(--ink); }
+svg.roll { display: block; flex: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+svg.roll.mode-paint { touch-action: none; cursor: crosshair; }
+svg.roll.mode-tap { touch-action: pan-x pan-y; cursor: pointer; }
+svg.roll-overview { display: block; margin: 0 0 0.5rem; touch-action: none; cursor: pointer; }
+svg.roll-overview .ov-notes rect { fill: var(--pin); }
+svg.roll-overview .ov-notes rect.crowd { fill: var(--accent); }
+svg.roll-overview .ov-base { stroke: var(--hair-strong); stroke-width: 1; }
+svg.roll-overview .ov-view { fill: var(--ink); fill-opacity: 0.06; stroke: var(--muted); stroke-width: 1; }
+svg.roll-overview .ov-head { stroke: var(--accent); stroke-width: 1.5; }
+.roll-mode { display: none; gap: 1rem; align-items: center; margin: 0 0 0.5rem; font-size: 0.9rem; color: var(--muted); }
+.roll-mode label { display: inline-flex; gap: 0.3rem; align-items: center; color: var(--ink); }
+.roll-mode input { width: 1.1rem; height: 1.1rem; }
+@media (pointer: coarse) { .roll-mode { display: flex; } }
 svg.roll .grid line { stroke: var(--hair); stroke-width: 1; shape-rendering: crispEdges; }
 svg.roll .grid line.v4 { stroke: var(--hair-strong); }
 svg.roll .grid line.h8 { stroke: var(--hair-strong); }

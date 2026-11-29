@@ -2,7 +2,7 @@ import './style.css';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { pluck, playLoop, unlockAudio, type Playback } from './audio';
 import { buildRecord, type MeshData } from './geometry';
-import { PianoRoll } from './pianoRoll';
+import { PianoRoll, type RollMode } from './pianoRoll';
 import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides, type Profile } from './profiles';
 import { LAYOUTS, MIN_GAP_MM, sideStats, type Layout, type RecordSpec, type SideSpec } from './record';
 import { RecordView } from './recordView';
@@ -122,6 +122,32 @@ const roll = new PianoRoll($('#roll-host'), {
   },
   onNote: (n) => pluck(profile().notes[n].midi),
   onBegin: () => checkpoint(),
+});
+
+// Touch mode: tap & scroll (swipe moves, tap toggles one pin) or paint (drag paints).
+const MODE_KEY = 'fp-record-box/roll-mode';
+const rollHow = $('#roll-how');
+function setRollMode(mode: RollMode): void {
+  roll.setMode(mode);
+  document.querySelectorAll<HTMLInputElement>('input[name=roll-mode]').forEach((r) => (r.checked = r.value === mode));
+  const touch = window.matchMedia?.('(pointer: coarse)').matches;
+  rollHow.textContent = !touch
+    ? 'Click or drag to place pins; drag over pins to erase.'
+    : mode === 'tap'
+      ? 'Swipe to scroll; tap a cell to place or remove a pin. Drag the strip above to jump.'
+      : 'Drag to paint pins; drag over pins to erase. Switch to Tap & scroll to move around.';
+}
+try {
+  const saved = localStorage.getItem(MODE_KEY);
+  setRollMode(saved === 'tap' || saved === 'paint' ? saved : roll.mode);
+} catch {
+  setRollMode(roll.mode);
+}
+document.querySelectorAll<HTMLInputElement>('input[name=roll-mode]').forEach((r) => {
+  r.onchange = () => {
+    setRollMode(r.value as RollMode);
+    try { localStorage.setItem(MODE_KEY, r.value); } catch { /* ignore */ }
+  };
 });
 
 // ------------------------------------------------------------------ playback

@@ -29,6 +29,10 @@ note to a neighbouring step, or press *Finer grid* first to nudge it by half a s
    record will turn. *Edit as text* takes tokens like `C5 E5+C4 . G5`.
    Songs import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
    *Undo* and *Redo* (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z) step back through edits; one drag is one step.
+   On a phone the roll uses finger-sized cells and scrolls sideways with the note
+   names pinned on the left. In *Tap & scroll* mode (the default on phones) you swipe
+   to move and tap to toggle a pin. *Paint* mode lets you drag to paint. A strip above
+   the roll shows the whole song; drag it to jump to any part.
 2. **Record.** Pick a song for side A and side B and how many times each repeats per
    turn. The drawings show each face at true scale. *Save this record* keeps it,
    with both songs and the print settings, on a shelf in your browser. Your

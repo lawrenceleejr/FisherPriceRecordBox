@@ -33,9 +33,14 @@
           <button id="import-song" type="button">Import…</button>
           <button id="export-song" type="button">Export</button>
         </div>
+        <div class="roll-mode" role="radiogroup" aria-label="Touch mode">
+          <span>Touch:</span>
+          <label><input type="radio" name="roll-mode" value="tap" /> Tap &amp; scroll</label>
+          <label><input type="radio" name="roll-mode" value="paint" /> Paint</label>
+        </div>
         <div id="roll-host" class="roll-host"></div>
         <p id="roll-warning" class="roll-warning" role="status"></p>
-        <p class="hint">Click or drag to place pins; drag over pins to erase. The pattern loops around the record. Each row is one tine of the comb, so only these 16 pitches exist.</p>
+        <p class="hint"><span id="roll-how">Click or drag to place pins; drag over pins to erase.</span> The pattern loops around the record. Each row is one tine of the comb, so only these 16 pitches exist.</p>
         <details class="text-edit">
           <summary>Edit as text</summary>
           <p class="hint">One token per step: a note (<code>C5</code>), a chord (<code>C5+C4</code>) or a rest (<code>.</code>).</p>
