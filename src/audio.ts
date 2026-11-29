@@ -5,14 +5,68 @@ let master: GainNode | null = null;
 
 function audio(): { ctx: AudioContext; out: GainNode } {
   if (!ctx) {
-    ctx = new AudioContext();
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = 0.35;
+    master.gain.value = 0.5;
     const comp = ctx.createDynamicsCompressor();
     master.connect(comp).connect(ctx.destination);
   }
-  if (ctx.state === 'suspended') void ctx.resume();
+  // 'interrupted' is Safari's state after a phone call or another app took audio.
+  if (ctx.state !== 'running') void ctx.resume().catch(() => {});
   return { ctx, out: master! };
+}
+
+// ------------------------------------------------------------------ mobile unlock
+//
+// iOS mutes Web Audio when the ring/silent switch is on, because pages default to
+// the "ambient" audio category. Declaring "playback" (Safari 17+) or playing an
+// HTML media element once (older iOS) moves the page into the media category,
+// which ignores the switch like any video does. Browsers also only allow audio
+// to start inside a tap, so everything here runs from a user gesture.
+
+/** A 0.1 s silent mono WAV as a data URI. */
+function silentWav(): string {
+  const rate = 8000, n = 800;
+  const buf = new ArrayBuffer(44 + n);
+  const v = new DataView(buf);
+  const str = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128); // 8-bit silence is mid-scale
+  let bin = '';
+  new Uint8Array(buf).forEach((b) => (bin += String.fromCharCode(b)));
+  return `data:audio/wav;base64,${btoa(bin)}`;
+}
+
+let mediaUnlocked = false;
+
+/** Call from inside a user gesture (tap, click, key press). Safe to call often. */
+export function unlockAudio(): void {
+  if (mediaUnlocked && ctx?.state === 'running') return;
+  try {
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = 'playback';
+  } catch {
+    /* not supported */
+  }
+  if (!mediaUnlocked) {
+    mediaUnlocked = true;
+    const el = new Audio(silentWav());
+    el.setAttribute('x-webkit-airplay', 'deny');
+    el.setAttribute('playsinline', '');
+    el.preload = 'auto';
+    void el.play().catch(() => (mediaUnlocked = false));
+  }
+  const ac = audio().ctx;
+  // Playing a one-sample buffer inside the gesture is what finally unlocks
+  // Web Audio on older iOS versions.
+  const src = ac.createBufferSource();
+  src.buffer = ac.createBuffer(1, 1, 22050);
+  src.connect(ac.destination);
+  src.start(0);
 }
 
 const freq = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
@@ -59,13 +113,17 @@ export function playLoop(
   onStep: (step: number) => void,
 ): Playback {
   const { ctx } = audio();
-  const start = ctx.currentTime + 0.05;
+  // The clock does not move until the context is running (it may still be
+  // resuming after a tap on a phone), so the loop starts from the first tick
+  // that finds it running.
+  let start: number | null = null;
   let nextStep = 0;
   let stopped = false;
   const lookahead = 0.15;
 
   const schedule = () => {
-    if (stopped) return;
+    if (stopped || ctx.state !== 'running') return;
+    if (start === null) start = ctx.currentTime + 0.05;
     while (start + nextStep * secondsPerStep < ctx.currentTime + lookahead) {
       const s = nextStep % length;
       const when = start + nextStep * secondsPerStep;
@@ -79,7 +137,7 @@ export function playLoop(
   let raf = 0;
   const frame = () => {
     if (stopped) return;
-    const pos = (ctx.currentTime - start) / secondsPerStep;
+    const pos = start === null ? 0 : (ctx.currentTime - start) / secondsPerStep;
     onStep(pos < 0 ? 0 : pos % length);
     raf = requestAnimationFrame(frame);
   };

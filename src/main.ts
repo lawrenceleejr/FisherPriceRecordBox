@@ -1,6 +1,6 @@
 import './style.css';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
-import { pluck, playLoop, type Playback } from './audio';
+import { pluck, playLoop, unlockAudio, type Playback } from './audio';
 import { buildRecord, type MeshData } from './geometry';
 import { PianoRoll } from './pianoRoll';
 import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides, type Profile } from './profiles';
@@ -124,6 +124,10 @@ const roll = new PianoRoll($('#roll-host'), {
 });
 
 // ------------------------------------------------------------------ playback
+
+// Phones only let audio start inside a tap; unlock on the first one anywhere.
+for (const type of ['touchend', 'click', 'keydown'] as const)
+  document.addEventListener(type, () => unlockAudio(), { capture: true, passive: true });
 
 let playback: Playback | null = null;
 let playingWhat: string | null = null;
