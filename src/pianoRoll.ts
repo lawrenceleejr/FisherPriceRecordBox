@@ -230,7 +230,9 @@ export class PianoRoll {
     const s = this.song;
     if (!s) return;
     e.preventDefault();
-    if (e.type === 'pointerdown') this.overview.setPointerCapture(e.pointerId);
+    if (e.type === 'pointerdown') {
+      try { this.overview.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    }
     const rect = this.overview.getBoundingClientRect();
     const frac = (e.clientX - rect.left) / rect.width;
     const view = this.scroller.clientWidth - this.labelW;
@@ -292,7 +294,7 @@ export class PianoRoll {
       return;
     }
     e.preventDefault();
-    this.svg.setPointerCapture(e.pointerId);
+    try { this.svg.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     const [n, c] = cell;
     this.opts.onBegin();
     this.painting = e.shiftKey || e.button === 2 ? false : !this.song.grid[n][c];
