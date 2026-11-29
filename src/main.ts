@@ -259,6 +259,7 @@ $<HTMLButtonElement>('#new-song').onclick = () => {
   state.songs.push(s);
   state.editingId = s.id;
   renderAll();
+renderShelf();
 };
 $<HTMLButtonElement>('#dup-song').onclick = () => {
   const src = editing();
@@ -266,6 +267,7 @@ $<HTMLButtonElement>('#dup-song').onclick = () => {
   state.songs.splice(state.songs.indexOf(src) + 1, 0, s);
   state.editingId = s.id;
   renderAll();
+renderShelf();
 };
 $<HTMLButtonElement>('#refine-song').onclick = () => {
   const s = editing();
@@ -274,6 +276,7 @@ $<HTMLButtonElement>('#refine-song').onclick = () => {
   replaceSong(refine(s));
   invalidate();
   renderAll();
+renderShelf();
 };
 $<HTMLButtonElement>('#clear-song').onclick = () => {
   const s = editing();
@@ -281,6 +284,7 @@ $<HTMLButtonElement>('#clear-song').onclick = () => {
   s.grid.forEach((row) => row.fill(false));
   invalidate();
   renderAll();
+renderShelf();
 };
 $<HTMLButtonElement>('#del-song').onclick = () => {
   const s = editing();
@@ -294,6 +298,7 @@ $<HTMLButtonElement>('#del-song').onclick = () => {
   state.editingId = state.songs[0].id;
   invalidate();
   renderAll();
+renderShelf();
 };
 $<HTMLButtonElement>('#apply-text').onclick = () => {
   try {
@@ -301,6 +306,7 @@ $<HTMLButtonElement>('#apply-text').onclick = () => {
     replaceSong({ ...parsed, id: state.editingId });
     invalidate();
     renderAll();
+renderShelf();
   } catch (err) {
     textError.textContent = (err as Error).message;
   }
@@ -315,6 +321,7 @@ $<HTMLButtonElement>('#import-song').onclick = async () => {
     state.songs.push(...imported);
     state.editingId = imported[0].id;
     renderAll();
+renderShelf();
   } catch (err) {
     alert(`Could not import ${f.name}: ${(err as Error).message}`);
   }
@@ -401,6 +408,7 @@ function renderPrintOptions(): void {
         state.overrides = {};
         invalidate();
         renderAll();
+renderShelf();
       };
       l.append(r, ` ${pr.label}`);
       return l;
@@ -420,6 +428,7 @@ function renderPrintOptions(): void {
         state.layout = lay.id;
         invalidate();
         renderAll();
+renderShelf();
       };
       l.append(r, ` ${lay.label}`);
       return l;
@@ -502,6 +511,7 @@ $<HTMLButtonElement>('#reset-dims').onclick = () => {
   state.overrides = {};
   invalidate();
   renderAll();
+renderShelf();
 };
 
 function renderWarnings(): void {
@@ -603,6 +613,136 @@ $<HTMLButtonElement>('#preview-3d').onclick = async (e) => {
   await refreshPreview();
 };
 
+// ------------------------------------------------------------------ saved records
+
+type SongFile = ReturnType<typeof toLibraryFile>['songs'][number];
+interface SavedRecord {
+  id: string;
+  name: string;
+  savedAt: number;
+  sides: { song: SongFile | null; repeats: number }[];
+  profileId: string;
+  overrides: Overrides;
+  layout: Layout;
+  bottomRecess: boolean;
+  reverse: boolean;
+}
+
+const RECORDS_KEY = 'fp-record-box/records/v1';
+
+function loadShelf(): SavedRecord[] {
+  try {
+    const raw = localStorage.getItem(RECORDS_KEY);
+    const list = raw ? (JSON.parse(raw) as SavedRecord[]) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+let shelf = loadShelf();
+
+function saveShelf(): boolean {
+  try {
+    localStorage.setItem(RECORDS_KEY, JSON.stringify(shelf));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const songFile = (song: Song | null): SongFile | null => (song ? toLibraryFile([song]).songs[0] : null);
+const fileToSong = (f: SongFile): Song => fromLibraryFile({ format: 'fp-record-box', version: 1, songs: [f] })[0];
+const sameSong = (a: Song, b: Song) =>
+  a.name === b.name && a.length === b.length && a.grid.every((row, i) => row.every((v, k) => v === b.grid[i][k]));
+
+function currentRecord(name: string): SavedRecord {
+  return {
+    id: newId(),
+    name,
+    savedAt: Date.now(),
+    sides: [0, 1].map((i) => ({ song: songFile(sideSpec(i).song), repeats: state.sides[i].repeats })),
+    profileId: state.profileId,
+    overrides: { ...state.overrides },
+    layout: state.layout,
+    bottomRecess: state.bottomRecess,
+    reverse: state.reverse,
+  };
+}
+
+function loadRecord(r: SavedRecord): void {
+  stopPlayback();
+  r.sides.forEach((side, i) => {
+    let id: string | null = null;
+    if (side.song) {
+      const song = fileToSong(side.song);
+      const existing = state.songs.find((s) => sameSong(s, song));
+      if (existing) id = existing.id;
+      else {
+        state.songs.push(song);
+        id = song.id;
+      }
+    }
+    state.sides[i] = { songId: id, repeats: Math.max(1, side.repeats | 0) };
+  });
+  state.profileId = r.profileId;
+  state.overrides = { ...r.overrides };
+  state.layout = r.layout;
+  state.bottomRecess = r.bottomRecess;
+  state.reverse = r.reverse;
+  if (state.sides[0].songId) state.editingId = state.sides[0].songId;
+  invalidate();
+  renderAll();
+renderShelf();
+}
+
+function renderShelf(): void {
+  const ul = $('#shelf');
+  ul.replaceChildren(
+    ...shelf.map((r) => {
+      const li = document.createElement('li');
+      const thumb = Object.assign(document.createElement('button'), {
+        type: 'button', className: 'thumb', title: `Load “${r.name}”`,
+      });
+      const p = applyOverrides(profileById(r.profileId), r.overrides);
+      const a = r.sides[0]?.song;
+      new RecordView(thumb).draw(p, { song: a ? fileToSong(a) : null, repeats: r.sides[0]?.repeats ?? 1 }, '', r.reverse);
+      thumb.onclick = () => loadRecord(r);
+      const name = Object.assign(document.createElement('span'), { className: 'name', textContent: r.name });
+      const songs = r.sides.map((s, i) => `${i ? 'B' : 'A'}: ${s.song?.name ?? 'blank'}`).join(' · ');
+      const meta = Object.assign(document.createElement('span'), {
+        className: 'meta',
+        textContent: `${songs} · ${new Date(r.savedAt).toLocaleDateString()}`,
+      });
+      const actions = Object.assign(document.createElement('span'), { className: 'actions' });
+      const load = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load' });
+      load.onclick = () => loadRecord(r);
+      const del = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Delete' });
+      del.onclick = () => {
+        if (!confirm(`Delete the saved record “${r.name}”?`)) return;
+        shelf = shelf.filter((x) => x.id !== r.id);
+        saveShelf();
+        renderShelf();
+      };
+      actions.append(load, del);
+      li.append(thumb, name, meta, actions);
+      return li;
+    }),
+  );
+}
+
+$<HTMLButtonElement>('#save-record').onclick = () => {
+  const name = prompt('Name this record', baseName())?.trim();
+  if (!name) return;
+  const existing = shelf.findIndex((r) => r.name === name);
+  if (existing >= 0 && !confirm(`Replace the saved record “${name}”?`)) return;
+  const rec = currentRecord(name);
+  if (existing >= 0) shelf[existing] = rec;
+  else shelf.unshift(rec);
+  if (!saveShelf()) alert('This browser is not allowing pages to store data, so the record could not be saved.');
+  renderShelf();
+};
+
 // ------------------------------------------------------------------ boot
 
 function renderAll(): void {
@@ -613,3 +753,4 @@ function renderAll(): void {
 }
 
 renderAll();
+renderShelf();

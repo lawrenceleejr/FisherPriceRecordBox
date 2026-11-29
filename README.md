@@ -3,6 +3,8 @@
 Compose a short looping melody and export a 3D-printable record for the
 **Fisher-Price Music Box Record Player** (#995 and its wind-up successors).
 
+**▶ Use it now: <https://lawrenceleejr.github.io/FisherPriceRecordBox/>**
+
 It runs as a web app on GitHub Pages and as a desktop app built with Tauri.
 
 ## How the record works
@@ -27,7 +29,9 @@ note to a neighbouring step, or press *Finer grid* first to nudge it by half a s
    record will turn. *Edit as text* takes tokens like `C5 E5+C4 . G5`.
    Songs import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
 2. **Record.** Pick a song for side A and side B and how many times each repeats per
-   turn. The drawings show each face at true scale.
+   turn. The drawings show each face at true scale. *Save this record* keeps it,
+   with both songs and the print settings, on a shelf in your browser. Your
+   current work is also saved automatically, so it is still there after a reload.
 3. **Player and print.**
    - *Vintage wind-up*: 121.2 mm (4¾″) × 4.76 mm (3/16″). Use this one.
    - *2010+ reissue*: these records are slightly smaller and not interchangeable.
@@ -50,6 +54,12 @@ note to a neighbouring step, or press *Finer grid* first to nudge it by half a s
 - If a record plays backwards on your player, tick *Reverse play direction*.
 - If the tines catch or skip, adjust *Pin width* and *Groove depth* under
   *Dimensions*.
+
+### Where things are saved
+
+Everything stays in your browser's local storage on your device. Nothing is
+uploaded. Clearing site data or using a private window removes it, so use
+*Export* to keep `.json` backups of songs you care about.
 
 ## Development
 

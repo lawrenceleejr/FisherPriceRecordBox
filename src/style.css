@@ -116,6 +116,19 @@ svg.record .arm { stroke: var(--accent); stroke-width: 0.45; }
 svg.record .title { font-size: 3.6px; fill: var(--muted); font-style: italic; }
 .stats { font-size: 0.85rem; color: var(--muted); margin: 0.3rem 0 0; max-width: 34rem; }
 
+.shelf-head { display: flex; align-items: baseline; gap: 1rem; margin-top: 2rem; }
+.shelf-head h3 { font-weight: 400; font-style: italic; font-size: 1.1rem; margin: 0; }
+.shelf { list-style: none; padding: 0; margin: 0.6rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1.2rem 1.5rem; }
+.shelf:empty::before { content: 'Nothing saved yet.'; color: var(--muted); font-size: 0.88rem; font-style: italic; }
+.shelf li { font-size: 0.85rem; }
+.shelf .thumb { display: block; width: 100%; max-width: 120px; padding: 0; border: none; background: none; cursor: pointer; }
+.shelf .thumb:hover svg .disc { stroke: var(--ink); }
+.shelf .thumb svg.record .title { display: none; }
+.shelf .name { display: block; color: var(--ink); margin-top: 0.2rem; }
+.shelf .meta { display: block; color: var(--muted); font-size: 0.78rem; }
+.shelf .actions button { border: none; padding: 0; margin-right: 0.8rem; font-size: 0.78rem; color: var(--muted); text-decoration: underline; }
+.shelf .actions button:hover { color: var(--ink); }
+
 /* ---------------------------------------------------------------- print options */
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.5rem 3rem; }
 fieldset { border: none; padding: 0; margin: 0; }
