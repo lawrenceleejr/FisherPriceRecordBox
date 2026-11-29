@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Compose a melody and export a 3D-printable record for the Fisher-Price Music Box Record Player." />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <title>Record Box</title>
+  </head>
+  <body>
+    <header>
+      <h1>Record Box</h1>
+      <p class="subtitle">Compose a melody, pin it to a record, print it for the Fisher-Price Music Box Record Player.</p>
+    </header>
+
+    <main>
+      <section id="melody">
+        <h2>1 · Melody</h2>
+        <div class="toolbar">
+          <label>Song <select id="song-select"></select></label>
+          <label>Name <input id="song-name" type="text" maxlength="60" /></label>
+          <label>Steps <input id="song-length" type="number" min="1" max="128" step="1" /></label>
+          <button id="play-song" class="primary" type="button">Play</button>
+          <span class="sep"></span>
+          <button id="new-song" type="button">New</button>
+          <button id="dup-song" type="button">Duplicate</button>
+          <button id="clear-song" type="button">Clear</button>
+          <button id="del-song" type="button">Delete</button>
+          <span class="sep"></span>
+          <button id="import-song" type="button">Import…</button>
+          <button id="export-song" type="button">Export</button>
+        </div>
+        <div id="roll-host" class="roll-host"></div>
+        <p class="hint">Click or drag to place pins; drag over pins to erase. The pattern loops around the record. Each row is one tine of the comb, so only these 16 pitches exist.</p>
+        <details class="text-edit">
+          <summary>Edit as text</summary>
+          <p class="hint">One token per step: a note (<code>C5</code>), a chord (<code>C5+C4</code>) or a rest (<code>.</code>).</p>
+          <textarea id="song-text" rows="3" spellcheck="false"></textarea>
+          <button id="apply-text" type="button">Apply</button>
+          <span id="text-error" class="error"></span>
+        </details>
+      </section>
+
+      <section id="record">
+        <h2>2 · Record</h2>
+        <div class="sides">
+          <figure class="side" data-side="0">
+            <figcaption>
+              <span class="side-name">Side A</span>
+              <select class="side-song"></select>
+              <label>× <input class="side-repeats" type="number" min="1" max="16" step="1" /> per turn</label>
+              <button class="side-play" type="button">Play</button>
+            </figcaption>
+            <div class="record-host"></div>
+            <p class="stats"></p>
+          </figure>
+          <figure class="side" data-side="1">
+            <figcaption>
+              <span class="side-name">Side B</span>
+              <select class="side-song"></select>
+              <label>× <input class="side-repeats" type="number" min="1" max="16" step="1" /> per turn</label>
+              <button class="side-play" type="button">Play</button>
+            </figcaption>
+            <div class="record-host"></div>
+            <p class="stats"></p>
+          </figure>
+        </div>
+      </section>
+
+      <section id="print">
+        <h2>3 · Player &amp; print</h2>
+        <div class="columns">
+          <fieldset>
+            <legend>Player</legend>
+            <div id="profiles"></div>
+            <p id="profile-summary" class="hint"></p>
+          </fieldset>
+          <fieldset>
+            <legend>Print as</legend>
+            <div id="layouts"></div>
+            <p id="layout-detail" class="hint"></p>
+            <label class="check"><input id="bottom-recess" type="checkbox" /> Recess the centre label on the back too</label>
+            <label class="check"><input id="reverse" type="checkbox" /> Reverse play direction <span class="hint">(if a print plays backwards)</span></label>
+          </fieldset>
+        </div>
+        <details id="dims">
+          <summary>Dimensions</summary>
+          <p class="hint">Measured in millimetres. Leave a field empty to use the player's default (shown faintly).</p>
+          <div id="dim-fields" class="dim-fields"></div>
+          <button id="reset-dims" type="button">Reset to defaults</button>
+        </details>
+        <ul id="warnings" class="warnings"></ul>
+        <div class="export">
+          <button id="export-stl" class="primary" type="button">Download STL</button>
+          <button id="preview-3d" type="button">3D preview</button>
+          <span id="build-status" class="hint"></span>
+        </div>
+        <div id="viewer-host" class="viewer-host" hidden></div>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Track positions follow the caliper measurements published by Fred Murphy with his
+        <a href="https://www.instructables.com/3D-printing-records-for-a-Fisher-Price-toy-record-/">Fisher Price record creator</a>.
+        Songs import and export in his <code>.fpr</code> format.
+        Print in PLA or PETG at 0.1–0.15 mm layers with the record flat on the bed.
+      </p>
+      <p><a href="https://github.com/lawrenceleejr/FisherPriceRecordBox">Source on GitHub</a></p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

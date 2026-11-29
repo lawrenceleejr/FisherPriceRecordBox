@@ -1,0 +1,35 @@
+{
+  "name": "record-box",
+  "version": "0.1.0",
+  "description": "Compose melodies and export 3D-printable records for the Fisher-Price Music Box Record Player",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "tauri": "tauri"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lawrenceleejr/FisherPriceRecordBox.git"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/lawrenceleejr/FisherPriceRecordBox/issues"
+  },
+  "homepage": "https://github.com/lawrenceleejr/FisherPriceRecordBox#readme",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/three": "^0.187.0",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vitest": "^2.1.9"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "manifold-3d": "^3.5.5",
+    "three": "^0.187.0"
+  },
+  "private": true,
+  "type": "module"
+}

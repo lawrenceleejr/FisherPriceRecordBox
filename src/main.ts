@@ -1,0 +1,579 @@
+import './style.css';
+import wasmUrl from 'manifold-3d/manifold.wasm?url';
+import { pluck, playLoop, type Playback } from './audio';
+import { buildRecord, type MeshData } from './geometry';
+import { PianoRoll } from './pianoRoll';
+import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides, type Profile } from './profiles';
+import { LAYOUTS, MIN_GAP_MM, sideStats, type Layout, type RecordSpec, type SideSpec } from './record';
+import { RecordView } from './recordView';
+import {
+  emptySong, formatSteps, fromFpr, fromLibraryFile, newId, NOTE_NAMES, parseSteps, pinCount,
+  presetSongs, resize, toFpr, toLibraryFile, type Song,
+} from './songs';
+import { pickTextFile, saveBytes, saveText } from './platform';
+import { toBinaryStl } from './stl';
+
+// ------------------------------------------------------------------ state
+
+interface SideState { songId: string | null; repeats: number }
+interface State {
+  songs: Song[];
+  editingId: string;
+  sides: [SideState, SideState];
+  profileId: string;
+  overrides: Overrides;
+  layout: Layout;
+  bottomRecess: boolean;
+  reverse: boolean;
+}
+
+const STORE_KEY = 'fp-record-box/v1';
+
+const defaultRepeats = (len: number) => Math.max(1, Math.round(64 / len));
+
+function defaultState(): State {
+  const songs = presetSongs();
+  return {
+    songs,
+    editingId: songs[0].id,
+    sides: [
+      { songId: songs[0].id, repeats: defaultRepeats(songs[0].length) },
+      { songId: songs[1].id, repeats: defaultRepeats(songs[1].length) },
+    ],
+    profileId: 'vintage',
+    overrides: {},
+    layout: 'halves',
+    bottomRecess: false,
+    reverse: false,
+  };
+}
+
+function load(): State {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return defaultState();
+    const s = JSON.parse(raw) as State & { songs: unknown };
+    const songs = fromLibraryFile({ format: 'fp-record-box', version: 1, songs: s.songs });
+    // Library files drop ids; restore them positionally.
+    const ids = (s as unknown as { ids?: string[] }).ids ?? [];
+    songs.forEach((song, i) => (song.id = ids[i] ?? song.id));
+    if (!songs.length) return defaultState();
+    const st: State = { ...defaultState(), ...s, songs };
+    if (!songs.some((x) => x.id === st.editingId)) st.editingId = songs[0].id;
+    return st;
+  } catch {
+    return defaultState();
+  }
+}
+
+let state = load();
+
+function save(): void {
+  try {
+    const lib = toLibraryFile(state.songs);
+    localStorage.setItem(
+      STORE_KEY,
+      JSON.stringify({ ...state, songs: lib.songs, ids: state.songs.map((s) => s.id) }),
+    );
+  } catch {
+    /* storage unavailable: keep working in memory */
+  }
+}
+
+const songById = (id: string | null) => state.songs.find((s) => s.id === id) ?? null;
+const editing = () => songById(state.editingId)!;
+const profile = (): Profile => applyOverrides(profileById(state.profileId), state.overrides);
+const sideSpec = (i: number): SideSpec => ({
+  song: songById(state.sides[i].songId),
+  repeats: state.sides[i].repeats,
+});
+
+function recordSpec(): RecordSpec {
+  return {
+    profile: profile(),
+    layout: state.layout,
+    sides: [sideSpec(0), sideSpec(1)],
+    bottomRecess: state.bottomRecess,
+    reverse: state.reverse,
+    segments: 360,
+  };
+}
+
+// ------------------------------------------------------------------ dom
+
+const $ = <T extends HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
+const songSelect = $<HTMLSelectElement>('#song-select');
+const songName = $<HTMLInputElement>('#song-name');
+const songLength = $<HTMLInputElement>('#song-length');
+const songText = $<HTMLTextAreaElement>('#song-text');
+const textError = $<HTMLSpanElement>('#text-error');
+const playSongBtn = $<HTMLButtonElement>('#play-song');
+const sideEls = [...document.querySelectorAll<HTMLElement>('.side')];
+const recordViews = sideEls.map((f) => new RecordView($('.record-host', f)));
+const buildStatus = $<HTMLSpanElement>('#build-status');
+
+const roll = new PianoRoll($('#roll-host'), {
+  onChange: () => {
+    songText.value = formatSteps(editing());
+    invalidate();
+    renderRecord();
+    save();
+  },
+  onNote: (n) => pluck(profile().notes[n].midi),
+});
+
+// ------------------------------------------------------------------ playback
+
+let playback: Playback | null = null;
+let playingWhat: string | null = null;
+
+function stopPlayback(): void {
+  playback?.stop();
+  playback = null;
+  playingWhat = null;
+  playSongBtn.textContent = 'Play';
+  sideEls.forEach((f) => ($('.side-play', f).textContent = 'Play'));
+}
+
+/** Seconds per step for a song: from the side it is on, else a 64-step revolution. */
+function stepSeconds(song: Song): number {
+  const p = profile();
+  const side = state.sides.find((s) => s.songId === song.id);
+  const repeats = side ? side.repeats : defaultRepeats(song.length);
+  return p.secondsPerRev / (song.length * repeats);
+}
+
+function play(what: string, song: Song, sideIndex: number | null): void {
+  const wasSame = playingWhat === what;
+  stopPlayback();
+  if (wasSame) return;
+  const p = profile();
+  const repeats = sideIndex === null ? 1 : state.sides[sideIndex].repeats;
+  const secs = sideIndex === null ? stepSeconds(song) : p.secondsPerRev / (song.length * repeats);
+  const midis = p.notes.map((n) => n.midi);
+  playback = playLoop(song.grid, midis, song.length, secs, (s) => {
+    if (s < 0) {
+      roll.setPlayhead(-1);
+      recordViews.forEach((v) => v.setPosition(-1, state.reverse));
+      return;
+    }
+    if (song.id === state.editingId) roll.setPlayhead(s);
+  });
+  // The record angle advances continuously regardless of the pattern loop.
+  if (sideIndex !== null) {
+    const t0 = performance.now();
+    const view = recordViews[sideIndex];
+    const tick = () => {
+      if (playingWhat !== what) return view.setPosition(-1, state.reverse);
+      const frac = (((performance.now() - t0) / 1000 - 0.05) / p.secondsPerRev) % 1;
+      view.setPosition(Math.max(0, frac), state.reverse);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  playingWhat = what;
+  if (sideIndex === null) playSongBtn.textContent = 'Stop';
+  else $('.side-play', sideEls[sideIndex]).textContent = 'Stop';
+}
+
+playSongBtn.onclick = () => play('editor', editing(), null);
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
+    e.preventDefault();
+    play('editor', editing(), null);
+  }
+});
+
+// ------------------------------------------------------------------ melody editor
+
+function songOptions(select: HTMLSelectElement, selected: string | null, allowNone: boolean): void {
+  select.replaceChildren();
+  if (allowNone) select.append(new Option('— blank —', ''));
+  for (const s of state.songs) select.append(new Option(s.name, s.id));
+  select.value = selected ?? '';
+}
+
+function renderEditor(): void {
+  const s = editing();
+  songOptions(songSelect, s.id, false);
+  songName.value = s.name;
+  songLength.value = String(s.length);
+  songText.value = formatSteps(s);
+  textError.textContent = '';
+  roll.setSong(s);
+}
+
+function replaceSong(next: Song): void {
+  state.songs = state.songs.map((s) => (s.id === next.id ? next : s));
+}
+
+songSelect.onchange = () => {
+  stopPlayback();
+  state.editingId = songSelect.value;
+  renderEditor();
+  save();
+};
+songName.oninput = () => {
+  editing().name = songName.value || 'Untitled';
+  [...songSelect.options].find((o) => o.value === state.editingId)!.text = editing().name;
+  renderRecord();
+  save();
+};
+songLength.onchange = () => {
+  const n = parseInt(songLength.value, 10);
+  if (!Number.isFinite(n)) return;
+  stopPlayback();
+  const next = resize(editing(), n);
+  replaceSong(next);
+  renderEditor();
+  invalidate();
+  renderRecord();
+  save();
+};
+$<HTMLButtonElement>('#new-song').onclick = () => {
+  const s = emptySong(`Song ${state.songs.length + 1}`, 16);
+  state.songs.push(s);
+  state.editingId = s.id;
+  renderAll();
+};
+$<HTMLButtonElement>('#dup-song').onclick = () => {
+  const src = editing();
+  const s: Song = { ...src, id: newId(), name: `${src.name} (copy)`, grid: src.grid.map((r) => [...r]) };
+  state.songs.splice(state.songs.indexOf(src) + 1, 0, s);
+  state.editingId = s.id;
+  renderAll();
+};
+$<HTMLButtonElement>('#clear-song').onclick = () => {
+  const s = editing();
+  if (pinCount(s) && !confirm(`Remove all ${pinCount(s)} pins from “${s.name}”?`)) return;
+  s.grid.forEach((row) => row.fill(false));
+  invalidate();
+  renderAll();
+};
+$<HTMLButtonElement>('#del-song').onclick = () => {
+  const s = editing();
+  if (state.songs.length === 1) return alert('Keep at least one song.');
+  if (!confirm(`Delete “${s.name}”?`)) return;
+  stopPlayback();
+  state.songs = state.songs.filter((x) => x !== s);
+  state.sides.forEach((side) => {
+    if (side.songId === s.id) side.songId = null;
+  });
+  state.editingId = state.songs[0].id;
+  invalidate();
+  renderAll();
+};
+$<HTMLButtonElement>('#apply-text').onclick = () => {
+  try {
+    const parsed = parseSteps(editing().name, songText.value);
+    replaceSong({ ...parsed, id: state.editingId });
+    invalidate();
+    renderAll();
+  } catch (err) {
+    textError.textContent = (err as Error).message;
+  }
+};
+$<HTMLButtonElement>('#import-song').onclick = async () => {
+  const f = await pickTextFile('.json,.fpr,.txt');
+  if (!f) return;
+  try {
+    const imported = f.name.toLowerCase().endsWith('.json')
+      ? fromLibraryFile(JSON.parse(f.text))
+      : [fromFpr(f.text, f.name.replace(/\.[^.]+$/, ''))];
+    state.songs.push(...imported);
+    state.editingId = imported[0].id;
+    renderAll();
+  } catch (err) {
+    alert(`Could not import ${f.name}: ${(err as Error).message}`);
+  }
+};
+$<HTMLButtonElement>('#export-song').onclick = async () => {
+  const s = editing();
+  const fpr = s.length <= 128 && confirm('Export as .fpr (compatible with other Fisher-Price record makers)?\n\nCancel exports every song as a .json library instead.');
+  if (fpr) await saveText(`${s.name}.fpr`, toFpr(s));
+  else await saveText('record-box-songs.json', JSON.stringify(toLibraryFile(state.songs), null, 1), 'application/json');
+};
+
+// ------------------------------------------------------------------ record
+
+sideEls.forEach((fig, i) => {
+  const sel = $<HTMLSelectElement>('.side-song', fig);
+  const reps = $<HTMLInputElement>('.side-repeats', fig);
+  sel.onchange = () => {
+    stopPlayback();
+    const song = songById(sel.value || null);
+    state.sides[i] = { songId: song?.id ?? null, repeats: song ? defaultRepeats(song.length) : 1 };
+    invalidate();
+    renderRecord();
+    save();
+  };
+  reps.onchange = () => {
+    const n = parseInt(reps.value, 10);
+    if (!Number.isFinite(n) || n < 1) return;
+    stopPlayback();
+    state.sides[i].repeats = Math.min(16, n);
+    invalidate();
+    renderRecord();
+    save();
+  };
+  $<HTMLButtonElement>('.side-play', fig).onclick = () => {
+    const song = songById(state.sides[i].songId);
+    if (song) play(`side${i}`, song, i);
+  };
+});
+
+const fmt = (x: number, d = 1) => x.toFixed(d);
+
+function renderRecord(): void {
+  const p = profile();
+  const single = state.layout === 'single';
+  sideEls.forEach((fig, i) => {
+    const side = sideSpec(i);
+    const st = state.sides[i];
+    songOptions($('.side-song', fig), st.songId, true);
+    $<HTMLInputElement>('.side-repeats', fig).value = String(st.repeats);
+    const disabled = single && i === 1;
+    fig.classList.toggle('disabled', disabled);
+    $<HTMLSelectElement>('.side-song', fig).disabled = disabled;
+    const title = `${i ? 'B' : 'A'} · ${side.song?.name ?? 'blank'}`;
+    recordViews[i].draw(p, disabled ? { song: null, repeats: 1 } : side, disabled ? 'B · flat back' : title, state.reverse);
+    const stats = sideStats(p, side);
+    const out = $<HTMLParagraphElement>('.stats', fig);
+    if (!stats || disabled) {
+      out.textContent = disabled ? 'Single-sided record: the back is flat.' : 'No song: grooves only, silent.';
+      return;
+    }
+    const tight = stats.tightestNote >= 0
+      ? ` Closest repeated note: ${fmt(stats.tightestGap)} mm (${NOTE_NAMES[stats.tightestNote]}).`
+      : '';
+    out.textContent =
+      `${stats.pins} pins on ${stats.steps} steps. ` +
+      `${fmt(stats.secondsPerStep, 2)} s per step; the tune loops every ${fmt(stats.secondsPerLoop)} s.` + tight;
+  });
+  renderWarnings();
+}
+
+// ------------------------------------------------------------------ player & print
+
+function renderPrintOptions(): void {
+  const profHost = $('#profiles');
+  profHost.replaceChildren(
+    ...PROFILES.map((pr) => {
+      const l = document.createElement('label');
+      l.className = 'radio';
+      const r = Object.assign(document.createElement('input'), {
+        type: 'radio', name: 'profile', value: pr.id, checked: pr.id === state.profileId,
+      });
+      r.onchange = () => {
+        state.profileId = pr.id;
+        state.overrides = {};
+        invalidate();
+        renderAll();
+      };
+      l.append(r, ` ${pr.label}`);
+      return l;
+    }),
+  );
+  $('#profile-summary').textContent = profileById(state.profileId).summary;
+
+  const layHost = $('#layouts');
+  layHost.replaceChildren(
+    ...LAYOUTS.map((lay) => {
+      const l = document.createElement('label');
+      l.className = 'radio';
+      const r = Object.assign(document.createElement('input'), {
+        type: 'radio', name: 'layout', value: lay.id, checked: lay.id === state.layout,
+      });
+      r.onchange = () => {
+        state.layout = lay.id;
+        invalidate();
+        renderAll();
+      };
+      l.append(r, ` ${lay.label}`);
+      return l;
+    }),
+  );
+  $('#layout-detail').textContent = LAYOUTS.find((l) => l.id === state.layout)!.detail;
+  const br = $<HTMLInputElement>('#bottom-recess');
+  br.checked = state.bottomRecess;
+  br.disabled = state.layout === 'halves';
+  br.parentElement!.classList.toggle('disabled', br.disabled);
+  $<HTMLInputElement>('#reverse').checked = state.reverse;
+  renderDims();
+}
+
+$<HTMLInputElement>('#bottom-recess').onchange = (e) => {
+  state.bottomRecess = (e.target as HTMLInputElement).checked;
+  invalidate();
+  renderWarnings();
+  save();
+};
+$<HTMLInputElement>('#reverse').onchange = (e) => {
+  state.reverse = (e.target as HTMLInputElement).checked;
+  invalidate();
+  renderRecord();
+  save();
+};
+
+const DIMS: { key: keyof Overrides; label: string; unit: string; inch?: boolean; scale?: number }[] = [
+  { key: 'diameter', label: 'Record diameter', unit: 'mm', inch: true },
+  { key: 'thickness', label: 'Thickness', unit: 'mm', inch: true },
+  { key: 'centerHoleD', label: 'Centre hole Ø', unit: 'mm' },
+  { key: 'driveHoleD', label: 'Drive hole Ø', unit: 'mm' },
+  { key: 'driveHoleOffset', label: 'Drive hole distance from centre', unit: 'mm' },
+  { key: 'recessD', label: 'Centre label recess Ø', unit: 'mm' },
+  { key: 'recessDepth', label: 'Label recess depth', unit: 'mm' },
+  { key: 'grooveDepth', label: 'Groove depth', unit: 'mm' },
+  { key: 'pinWidth', label: 'Pin width', unit: 'mm' },
+  { key: 'trackScale', label: 'Track radius scale', unit: '%', scale: 100 },
+  { key: 'secondsPerRev', label: 'Seconds per revolution (preview tempo)', unit: 's' },
+];
+
+function renderDims(): void {
+  const base = profileById(state.profileId);
+  const host = $('#dim-fields');
+  host.replaceChildren(
+    ...DIMS.map((d) => {
+      const scale = d.scale ?? 1;
+      const baseVal = d.key === 'trackScale' ? 1 : (base[d.key as keyof Profile] as number);
+      const l = document.createElement('label');
+      const input = Object.assign(document.createElement('input'), {
+        type: 'number', step: 'any', min: '0',
+        placeholder: String(+(baseVal * scale).toFixed(3)),
+        value: state.overrides[d.key] !== undefined ? String(+(state.overrides[d.key]! * scale).toFixed(4)) : '',
+      });
+      const note = document.createElement('span');
+      note.className = 'unit';
+      const showInch = () => {
+        const v = input.value ? parseFloat(input.value) : baseVal;
+        note.textContent = d.inch ? `${d.unit} = ${(v / 25.4).toFixed(3)}″` : d.unit;
+      };
+      showInch();
+      input.onchange = () => {
+        const v = parseFloat(input.value);
+        if (input.value === '' || !Number.isFinite(v)) delete state.overrides[d.key];
+        else state.overrides[d.key] = v / scale;
+        showInch();
+        invalidate();
+        renderRecord();
+        save();
+      };
+      const name = document.createElement('span');
+      name.textContent = d.label;
+      l.append(name, input, note);
+      return l;
+    }),
+  );
+}
+
+$<HTMLButtonElement>('#reset-dims').onclick = () => {
+  state.overrides = {};
+  invalidate();
+  renderAll();
+};
+
+function renderWarnings(): void {
+  const p = profile();
+  const base = profileById(state.profileId);
+  const items: [string, string][] = [];
+  for (const e of validateProfile(p)) items.push(['error', e]);
+  if (!base.playsPins)
+    items.push(['warn', 'The 2010+ reissue reportedly plays built-in songs from a chip; the disc only selects which one, so a custom melody is unlikely to sound on it.']);
+  if (!base.verified && !Object.keys(state.overrides).length)
+    items.push(['warn', 'These reissue dimensions are estimates. Measure one of your records and enter the numbers under Dimensions before printing.']);
+  [0, 1].forEach((i) => {
+    if (state.layout === 'single' && i === 1) return;
+    const st = sideStats(p, sideSpec(i));
+    if (st && st.tightestNote >= 0 && st.tightestGap < MIN_GAP_MM)
+      items.push(['warn', `Side ${i ? 'B' : 'A'}: two ${NOTE_NAMES[st.tightestNote]} pins are only ${fmt(st.tightestGap)} mm apart, so the tine may not drop back between them. Use fewer repeats per turn or space the notes out.`]);
+    if (st && st.pins === 0) items.push(['info', `Side ${i ? 'B' : 'A'} has no pins and will be silent.`]);
+  });
+  if (state.layout === 'one-piece' && state.bottomRecess)
+    items.push(['info', `The back recess is a ${fmt(p.recessD, 0)} mm overhang when printed: enable supports for that area.`]);
+  const ul = $('#warnings');
+  ul.replaceChildren(
+    ...items.map(([cls, text]) => Object.assign(document.createElement('li'), { className: cls, textContent: text })),
+  );
+}
+
+// ------------------------------------------------------------------ build & export
+
+let cache: { key: string; meshes: MeshData[] } | null = null;
+let viewer: import('./viewer3d').Viewer3D | null = null;
+
+function invalidate(): void {
+  cache = null;
+  if (viewer) void refreshPreview();
+}
+
+async function build(): Promise<MeshData[]> {
+  const spec = recordSpec();
+  const key = JSON.stringify(spec, (k, v) => (k === 'grid' ? (v as boolean[][]).map((r) => r.map(Number).join('')) : v));
+  if (cache?.key === key) return cache.meshes;
+  buildStatus.textContent = 'Building…';
+  await new Promise((r) => setTimeout(r, 20));
+  const t0 = performance.now();
+  const meshes = await buildRecord(spec, wasmUrl);
+  const tris = meshes.reduce((n, m) => n + m.indices.length / 3, 0);
+  buildStatus.textContent = `${meshes.length} part${meshes.length > 1 ? 's' : ''}, ${tris.toLocaleString()} triangles, built in ${Math.round(performance.now() - t0)} ms.`;
+  cache = { key, meshes };
+  return meshes;
+}
+
+function baseName(): string {
+  const a = sideSpec(0).song?.name ?? 'blank';
+  const b = state.layout === 'single' ? null : sideSpec(1).song?.name ?? 'blank';
+  return b ? `${a} + ${b}` : a;
+}
+
+$<HTMLButtonElement>('#export-stl').onclick = async () => {
+  const errs = validateProfile(profile());
+  if (errs.length && !confirm(`The dimensions have problems:\n\n${errs.join('\n')}\n\nExport anyway?`)) return;
+  try {
+    const meshes = await build();
+    for (const m of meshes) {
+      const name = meshes.length > 1 ? `${baseName()} (${m.name}).stl` : `${baseName()}.stl`;
+      const ok = await saveBytes(name, toBinaryStl(m), 'model/stl');
+      if (!ok) break;
+    }
+  } catch (err) {
+    buildStatus.textContent = `Build failed: ${(err as Error).message}`;
+  }
+};
+
+async function refreshPreview(): Promise<void> {
+  if (!viewer) return;
+  try {
+    viewer.show(await build());
+  } catch (err) {
+    buildStatus.textContent = `Build failed: ${(err as Error).message}`;
+  }
+}
+
+$<HTMLButtonElement>('#preview-3d').onclick = async (e) => {
+  const btn = e.currentTarget as HTMLButtonElement;
+  const host = $('#viewer-host');
+  if (viewer) {
+    viewer.dispose();
+    viewer = null;
+    host.hidden = true;
+    btn.textContent = '3D preview';
+    return;
+  }
+  host.hidden = false;
+  btn.textContent = 'Hide 3D preview';
+  const { Viewer3D } = await import('./viewer3d');
+  viewer = new Viewer3D(host);
+  await refreshPreview();
+};
+
+// ------------------------------------------------------------------ boot
+
+function renderAll(): void {
+  renderEditor();
+  renderPrintOptions();
+  renderRecord();
+  save();
+}
+
+renderAll();

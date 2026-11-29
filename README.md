@@ -1,1 +1,74 @@
-# FisherPriceRecordBox
+# Record Box
+
+Compose a short looping melody and export a 3D-printable record for the
+**Fisher-Price Music Box Record Player** (#995 and its wind-up successors).
+
+It runs as a web app on GitHub Pages and as a desktop app built with Tauri.
+
+## How the record works
+
+The wind-up player has a 16-tine music-box comb in the tone arm. Each tine
+rides in one half of a groove on the record. Wherever a small bar (a "pin")
+bridges that half-groove, the tine is lifted and plucks. The comb plays
+
+`G3 C4 D4 E4 G4 A4 B4 C5 D5 E5 F5 G5 A5 B5 C6 D6`
+
+and one revolution takes about 25 s. A song is a pattern of steps that repeats
+evenly around the record, for example 32 steps × 2 repeats = 64 steps per turn.
+
+## Using it
+
+1. **Melody.** Click or drag in the piano roll to place pins. *Steps* sets the
+   pattern length. *Play* (or the space bar) previews the tune at the speed the
+   record will turn. *Edit as text* takes tokens like `C5 E5+C4 . G5`.
+   Songs import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
+2. **Record.** Pick a song for side A and side B and how many times each repeats per
+   turn. The drawings show each face at true scale.
+3. **Player and print.**
+   - *Vintage wind-up*: 121.2 mm (4¾″) × 4.76 mm (3/16″). Use this one.
+   - *2010+ reissue*: these records are slightly smaller and not interchangeable.
+     The numbers are an **estimate**. Measure a record and enter the values under
+     *Dimensions*. Teardowns report that the battery reissue plays songs from a chip
+     and uses the disc only to choose one, so custom pins probably won't sound on it.
+   - *Print as*: **two halves, glued** (each face prints upward with a flat back,
+     which gives the best results), **one piece** (like the original, with side B facing
+     the bed), or **single-sided**.
+4. **Download STL.** The STL is built in your browser with
+   [manifold](https://github.com/elalish/manifold), so the meshes are always
+   watertight. *3D preview* shows the exact meshes being exported.
+
+### Printing tips
+
+- Use PLA or PETG with 0.1–0.15 mm layers, flat on the bed, and no supports
+  (except under the back recess of a one-piece record).
+- For halves, glue them back to back with short lengths of 3 mm filament
+  through the drive holes to keep them aligned.
+- If a record plays backwards on your player, tick *Reverse play direction*.
+- If the tines catch or skip, adjust *Pin width* and *Groove depth* under
+  *Dimensions*.
+
+## Development
+
+```sh
+npm install
+npm run dev          # web app at http://localhost:5173
+npm test             # geometry and song-format tests
+npm run build        # static site in dist/
+npm run tauri dev    # desktop app (needs Rust and the Tauri prerequisites)
+npm run tauri build  # desktop installers
+```
+
+### Deployment
+
+- `.github/workflows/pages.yml` builds and deploys the site to GitHub Pages on
+  every push to `main`. Set **Settings → Pages → Source** to **GitHub Actions**.
+- `.github/workflows/tauri.yml` builds macOS, Windows and Linux installers.
+  Pushing a `v*` tag attaches them to a draft release.
+
+## Credits
+
+The vintage track positions come from the caliper measurements published by
+Fred Murphy with his
+[Fisher Price record creator](https://www.instructables.com/3D-printing-records-for-a-Fisher-Price-toy-record-/).
+Record facts are from [This Old Toy](https://thisoldtoy.com/L_FP_Set/toy-pages/900-999/995-musicboxrecordplayer.html).
+Fisher-Price is a trademark of Mattel. This project is not affiliated with them.
