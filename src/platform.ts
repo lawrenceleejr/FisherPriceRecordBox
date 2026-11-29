@@ -3,7 +3,7 @@
 export const isTauri = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-const safeName = (name: string) => name.replace(/[^A-Za-z0-9 _.-]+/g, '_').slice(0, 120) || 'record';
+const safeName = (name: string) => name.replace(/[^A-Za-z0-9 _.+()&',-]+/g, '_').slice(0, 120) || 'record';
 
 /** Returns false if the user cancelled a native save dialog. */
 export async function saveBytes(name: string, bytes: Uint8Array, mime: string): Promise<boolean> {

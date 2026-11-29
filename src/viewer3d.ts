@@ -65,7 +65,7 @@ export class Viewer3D {
       this.group.add(mesh);
     });
     const span = Math.max(130, total);
-    this.camera.position.set(0, -span * 1.25, span * 1.15);
+    this.camera.position.set(0, -span * 0.75, span * 0.7);
     this.controls.target.set(0, 0, 0);
   }
 

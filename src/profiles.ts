@@ -71,7 +71,7 @@ const VINTAGE_GROOVES = [
 
 export const VINTAGE: Profile = {
   id: 'vintage',
-  label: 'Vintage wind-up (1971–1990s)',
+  label: 'Vintage wind-up (pre-2010)',
   summary:
     '4¾″ × 3/16″ record for the original wind-up #995 / #2205 players. ' +
     'Track positions are caliper measurements known to print working records.',
