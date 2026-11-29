@@ -14,18 +14,15 @@ const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
 export class RecordView {
   readonly svg: SVGSVGElement;
   private arm: SVGLineElement;
-  private R: number;
 
   constructor(host: HTMLElement) {
     this.svg = el('svg', { class: 'record', role: 'img' });
     host.append(this.svg);
     this.arm = el('line');
-    this.R = 60;
   }
 
   draw(p: Profile, side: SideSpec, title: string, reverse: boolean): void {
     const R = p.diameter / 2;
-    this.R = R;
     const m = 4;
     this.svg.replaceChildren();
     this.svg.setAttribute('viewBox', `${-R - m} ${-R - m} ${2 * (R + m)} ${2 * (R + m)}`);

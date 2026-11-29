@@ -1,7 +1,7 @@
 // Piano-roll editor drawn in SVG. Rows are comb tines (highest at top),
 // columns are steps. Ink is spent on the notes; the grid is hairlines.
 
-import { NOTE_NAMES, type Song } from './songs';
+import { crowdedSteps, NOTE_NAMES, type Song } from './songs';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}) => {
@@ -117,6 +117,20 @@ export class PianoRoll {
     this.notesLayer.replaceChildren();
     const rows = NOTE_NAMES.length;
     const pad = Math.min(2, this.cellW * 0.12);
+    // Chords the player probably cannot sound are drawn in the accent colour,
+    // with a short bar under the column on the step axis.
+    const crowded = new Set(crowdedSteps(s).map((c) => c.step));
+    for (const c of crowded) {
+      this.notesLayer.append(
+        el('line', {
+          class: 'crowd',
+          x1: this.labelW + c * this.cellW + pad,
+          x2: this.labelW + (c + 1) * this.cellW - pad,
+          y1: rows * this.rowH + 2,
+          y2: rows * this.rowH + 2,
+        }),
+      );
+    }
     for (let n = 0; n < rows; n++) {
       for (let c = 0; c < s.length; c++) {
         if (!s.grid[n][c]) continue;
@@ -127,6 +141,7 @@ export class PianoRoll {
             width: this.cellW - 2 * pad,
             height: this.rowH - 6,
             rx: 2,
+            class: crowded.has(c) ? 'crowd' : '',
           }),
         );
       }

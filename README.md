@@ -13,7 +13,9 @@ bridges that half-groove, the tine is lifted and plucks. The comb plays
 
 `G3 C4 D4 E4 G4 A4 B4 C5 D5 E5 F5 G5 A5 B5 C6 D6`
 
-and one revolution takes about 25 s. A song is a pattern of steps that repeats
+and one revolution takes about 25 s. Recordings suggest it sounds no more than
+two tines at the same instant, so the editor flags steps with three or more notes in red.
+To fix one, nudge a note to a neighbouring step, or press *Finer grid* first to nudge it by half a step. A song is a pattern of steps that repeats
 evenly around the record, for example 32 steps × 2 repeats = 64 steps per turn.
 
 ## Using it

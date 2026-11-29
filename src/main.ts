@@ -7,8 +7,8 @@ import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides,
 import { LAYOUTS, MIN_GAP_MM, sideStats, type Layout, type RecordSpec, type SideSpec } from './record';
 import { RecordView } from './recordView';
 import {
-  emptySong, formatSteps, fromFpr, fromLibraryFile, newId, NOTE_NAMES, parseSteps, pinCount,
-  presetSongs, resize, toFpr, toLibraryFile, type Song,
+  crowdedSteps, emptySong, formatSteps, MAX_SIMULTANEOUS, fromFpr, fromLibraryFile, newId, NOTE_NAMES, parseSteps, pinCount,
+  presetSongs, refine, resize, toFpr, toLibraryFile, type Song,
 } from './songs';
 import { pickTextFile, saveBytes, saveText } from './platform';
 import { toBinaryStl } from './stl';
@@ -115,6 +115,7 @@ const buildStatus = $<HTMLSpanElement>('#build-status');
 const roll = new PianoRoll($('#roll-host'), {
   onChange: () => {
     songText.value = formatSteps(editing());
+    renderRollWarning();
     invalidate();
     renderRecord();
     save();
@@ -193,6 +194,28 @@ function songOptions(select: HTMLSelectElement, selected: string | null, allowNo
   select.value = selected ?? '';
 }
 
+function chordText(notes: number[]): string {
+  return notes.map((n) => NOTE_NAMES[n]).reverse().join('+');
+}
+
+function crowdSummary(song: Song): string | null {
+  const crowded = crowdedSteps(song);
+  if (!crowded.length) return null;
+  const list = crowded.slice(0, 4).map((c) => `step ${c.step + 1} (${chordText(c.notes)})`).join(', ');
+  const more = crowded.length > 4 ? ` and ${crowded.length - 4} more` : '';
+  return `${list}${more}`;
+}
+
+function renderRollWarning(): void {
+  const s = editing();
+  const summary = crowdSummary(s);
+  $('#roll-warning').textContent = summary
+    ? `More than ${MAX_SIMULTANEOUS} notes at once at ${summary}. The player seems to sound only ` +
+      `${MAX_SIMULTANEOUS} tines together, so nudge a note to a neighbouring step` +
+      (s.length * 2 <= 128 ? ', or use Finer grid to nudge it by half a step for a quick strum.' : '.')
+    : '';
+}
+
 function renderEditor(): void {
   const s = editing();
   songOptions(songSelect, s.id, false);
@@ -201,6 +224,7 @@ function renderEditor(): void {
   songText.value = formatSteps(s);
   textError.textContent = '';
   roll.setSong(s);
+  renderRollWarning();
 }
 
 function replaceSong(next: Song): void {
@@ -241,6 +265,14 @@ $<HTMLButtonElement>('#dup-song').onclick = () => {
   const s: Song = { ...src, id: newId(), name: `${src.name} (copy)`, grid: src.grid.map((r) => [...r]) };
   state.songs.splice(state.songs.indexOf(src) + 1, 0, s);
   state.editingId = s.id;
+  renderAll();
+};
+$<HTMLButtonElement>('#refine-song').onclick = () => {
+  const s = editing();
+  if (s.length * 2 > 128) return alert('Songs can have at most 128 steps.');
+  stopPlayback();
+  replaceSong(refine(s));
+  invalidate();
   renderAll();
 };
 $<HTMLButtonElement>('#clear-song').onclick = () => {
@@ -486,6 +518,10 @@ function renderWarnings(): void {
     const st = sideStats(p, sideSpec(i));
     if (st && st.tightestNote >= 0 && st.tightestGap < MIN_GAP_MM)
       items.push(['warn', `Side ${i ? 'B' : 'A'}: two ${NOTE_NAMES[st.tightestNote]} pins are only ${fmt(st.tightestGap)} mm apart, so the tine may not drop back between them. Use fewer repeats per turn or space the notes out.`]);
+    const song = sideSpec(i).song;
+    const crowd = song && crowdSummary(song);
+    if (crowd)
+      items.push(['warn', `Side ${i ? 'B' : 'A'}: more than ${MAX_SIMULTANEOUS} notes at once at ${crowd}. The player seems to sound only ${MAX_SIMULTANEOUS} together; nudge one note over a step.`]);
     if (st && st.pins === 0) items.push(['info', `Side ${i ? 'B' : 'A'} has no pins and will be silent.`]);
   });
   if (state.layout === 'one-piece' && state.bottomRecess)

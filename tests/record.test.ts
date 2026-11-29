@@ -137,3 +137,15 @@ describe('geometry', () => {
     expect(foundPos).toBe(false);
   });
 });
+
+describe('polyphony', () => {
+  it('flags steps with more than two notes and keeps loop timing when refining', async () => {
+    const { crowdedSteps, refine } = await import('../src/songs');
+    const s = parseSteps('c', 'C5+E5+G5 . C5+E5 .');
+    expect(crowdedSteps(s)).toEqual([{ step: 0, notes: [7, 9, 11] }]);
+    const f = refine(s);
+    expect(f.length).toBe(8);
+    expect(formatSteps(f)).toBe('G5+E5+C5 . . . E5+C5 . . .');
+    for (const p of presetSongs()) expect(crowdedSteps(p)).toEqual([]);
+  });
+});

@@ -1,8 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
-// GitHub Pages serves the site from /<repo>/; Tauri and local dev use '/'.
+// Relative asset paths work both on GitHub Pages (/<repo>/) and inside Tauri.
 export default defineConfig(({ command }) => ({
-  base: process.env.PAGES_BASE ?? (command === 'build' ? './' : '/'),
+  base: command === 'build' ? './' : '/',
   clearScreen: false,
   server: { port: 5173, strictPort: true },
   envPrefix: ['VITE_', 'TAURI_'],

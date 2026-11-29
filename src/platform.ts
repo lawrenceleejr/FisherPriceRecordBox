@@ -13,7 +13,7 @@ export async function saveBytes(name: string, bytes: Uint8Array, mime: string): 
     const path = await invoke<string | null>('save_file', bytes, { headers: { 'x-filename': filename } });
     return path !== null;
   }
-  const blob = new Blob([bytes], { type: mime });
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

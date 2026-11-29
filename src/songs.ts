@@ -156,3 +156,33 @@ export function fromFpr(text: string, fallbackName = 'Imported'): Song {
 export function toFpr(song: Song): string {
   return song.grid.map((row) => row.map((b) => (b ? '+' : '-')).join('')).join('\n') + '\n' + song.name;
 }
+
+// ---------------------------------------------------------------- polyphony
+
+/**
+ * Recordings of the vintage player suggest it sounds at most two tines at the
+ * same instant, so chords of three or more are flagged.
+ */
+export const MAX_SIMULTANEOUS = 2;
+
+/** Steps that ask for more simultaneous notes than the player seems to manage. */
+export function crowdedSteps(song: Song, limit = MAX_SIMULTANEOUS): { step: number; notes: number[] }[] {
+  const out: { step: number; notes: number[] }[] = [];
+  for (let s = 0; s < song.length; s++) {
+    const notes: number[] = [];
+    for (let n = 0; n < song.grid.length; n++) if (song.grid[n][s]) notes.push(n);
+    if (notes.length > limit) out.push({ step: s, notes });
+  }
+  return out;
+}
+
+/**
+ * Double the grid resolution (each step becomes a step and a rest) so a note
+ * can be nudged by half a step. The tune keeps the same duration per loop.
+ */
+export function refine(song: Song): Song {
+  const length = song.length * 2;
+  if (length > MAX_STEPS) return song;
+  const grid = song.grid.map((row) => Array.from({ length }, (_, i) => i % 2 === 0 && row[i / 2]));
+  return { ...song, length, grid };
+}

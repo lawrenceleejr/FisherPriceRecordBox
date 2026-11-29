@@ -87,6 +87,10 @@ svg.roll .labels text { font-size: 11px; fill: var(--muted); }
 svg.roll .labels text.c { fill: var(--ink); }
 svg.roll .labels text.step { font-size: 10px; }
 svg.roll .notes rect { fill: var(--pin); }
+svg.roll .notes rect.crowd { fill: var(--accent); }
+svg.roll .notes line.crowd { stroke: var(--accent); stroke-width: 2; }
+.roll-warning { color: var(--warn); font-size: 0.88rem; margin: 0.4rem 0 0; }
+.roll-warning:empty { display: none; }
 svg.roll .playhead { stroke: var(--accent); stroke-width: 1.5; }
 
 .text-edit { margin-top: 0.6rem; }
