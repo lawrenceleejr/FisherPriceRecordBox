@@ -353,6 +353,8 @@ function renderEditor(): void {
   songLength.value = String(s.length);
   songText.value = formatSteps(s);
   textError.textContent = '';
+  // Doubling a full-length song would pass the 128-step limit.
+  $<HTMLButtonElement>('#refine-song').disabled = s.length * 2 > 128;
   roll.setSong(s);
   renderRollWarning();
 }
