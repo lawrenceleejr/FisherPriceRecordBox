@@ -8,7 +8,7 @@ import { LAYOUTS, MIN_GAP_MM, sideStats, type Layout, type RecordSpec, type Side
 import { RecordView } from './recordView';
 import {
   crowdedSteps, emptySong, formatSteps, MAX_SIMULTANEOUS, fromFpr, fromLibraryFile, newId, NOTE_NAMES, parseSteps, pinCount,
-  presetSongs, refine, resize, toFpr, toLibraryFile, type Song,
+  isLegacyPreset, presetSongs, refine, resize, STEPS_PER_BEAT, STEPS_PER_REV, toFpr, toLibraryFile, type Song,
 } from './songs';
 import { pickTextFile, saveBytes, saveText } from './platform';
 import { toBinaryStl } from './stl';
@@ -27,9 +27,11 @@ interface State {
   reverse: boolean;
 }
 
-const STORE_KEY = 'fp-record-box/v1';
+const STORE_KEY = 'fp-record-box/v2';
+const LEGACY_STORE_KEY = 'fp-record-box/v1';
 
-const defaultRepeats = (len: number) => Math.max(1, Math.round(64 / len));
+// A song fills the whole revolution by default; short patterns repeat to fill it.
+const defaultRepeats = (len: number) => Math.max(1, Math.round(STEPS_PER_REV / len));
 
 function defaultState(): State {
   const songs = presetSongs();
@@ -48,19 +50,51 @@ function defaultState(): State {
   };
 }
 
+function parseStored(raw: string): State {
+  const s = JSON.parse(raw) as State & { songs: unknown };
+  const songs = fromLibraryFile({ format: 'fp-record-box', version: 1, songs: s.songs });
+  // Library files drop ids; restore them positionally.
+  const ids = (s as unknown as { ids?: string[] }).ids ?? [];
+  songs.forEach((song, i) => (song.id = ids[i] ?? song.id));
+  const st: State = { ...defaultState(), ...s, songs };
+  if (!songs.some((x) => x.id === st.editingId)) st.editingId = songs[0]?.id;
+  return st;
+}
+
+/**
+ * Upgrade work saved by the first release (one step per beat, short loops):
+ * start from the new full-length presets, keep every song the user made or
+ * changed, and keep their player and print settings.
+ */
+function migrateV1(raw: string): State {
+  const old = parseStored(raw);
+  const fresh = defaultState();
+  const kept = old.songs.filter((x) => !isLegacyPreset(x));
+  const st: State = {
+    ...fresh,
+    songs: [...fresh.songs, ...kept],
+    profileId: old.profileId,
+    overrides: old.overrides,
+    layout: old.layout,
+    bottomRecess: old.bottomRecess,
+    reverse: old.reverse,
+  };
+  old.sides.forEach((side, i) => {
+    if (kept.some((x) => x.id === side.songId)) st.sides[i] = side;
+  });
+  if (kept.some((x) => x.id === old.editingId)) st.editingId = old.editingId;
+  return st;
+}
+
 function load(): State {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return defaultState();
-    const s = JSON.parse(raw) as State & { songs: unknown };
-    const songs = fromLibraryFile({ format: 'fp-record-box', version: 1, songs: s.songs });
-    // Library files drop ids; restore them positionally.
-    const ids = (s as unknown as { ids?: string[] }).ids ?? [];
-    songs.forEach((song, i) => (song.id = ids[i] ?? song.id));
-    if (!songs.length) return defaultState();
-    const st: State = { ...defaultState(), ...s, songs };
-    if (!songs.some((x) => x.id === st.editingId)) st.editingId = songs[0].id;
-    return st;
+    if (raw) {
+      const st = parseStored(raw);
+      return st.songs.length ? st : defaultState();
+    }
+    const v1 = localStorage.getItem(LEGACY_STORE_KEY);
+    return v1 ? migrateV1(v1) : defaultState();
   } catch {
     return defaultState();
   }
@@ -360,7 +394,7 @@ songLength.onchange = () => {
 };
 $<HTMLButtonElement>('#new-song').onclick = () => {
   checkpoint();
-  const s = emptySong(`Song ${state.songs.length + 1}`, 16);
+  const s = emptySong(`Song ${state.songs.length + 1}`, STEPS_PER_REV);
   state.songs.push(s);
   state.editingId = s.id;
   renderAll();
@@ -492,7 +526,8 @@ function renderRecord(): void {
       : '';
     out.textContent =
       `${stats.pins} pins on ${stats.steps} steps. ` +
-      `${fmt(stats.secondsPerStep, 2)} s per step; the tune loops every ${fmt(stats.secondsPerLoop)} s.` + tight;
+      `${Math.round(60 / (stats.secondsPerStep * STEPS_PER_BEAT))} quarter notes per minute (${fmt(stats.secondsPerStep, 2)} s per 16th); ` +
+      `the tune ${st.repeats > 1 ? `loops every ${fmt(stats.secondsPerLoop)} s` : `takes one ${fmt(stats.secondsPerLoop)} s turn`}.` + tight;
   });
   renderWarnings();
 }

@@ -8,7 +8,7 @@
 //     labels  – note names, sticky on the left
 //     grid    – the editable steps
 
-import { crowdedSteps, NOTE_NAMES, type Song } from './songs';
+import { crowdedSteps, NOTE_NAMES, STEPS_PER_BAR, STEPS_PER_BEAT, type Song } from './songs';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}) => {
@@ -123,7 +123,7 @@ export class PianoRoll {
     if (!s) return;
     const touch = coarse();
     this.rowH = touch ? 26 : 18;
-    const minCell = touch ? 30 : 9;
+    const minCell = touch ? 30 : 7;
     const avail = Math.max(200, this.host.clientWidth - 2);
     this.cellW = Math.max(minCell, Math.min(touch ? 40 : 28, (avail - this.labelW) / s.length));
     const rows = NOTE_NAMES.length;
@@ -145,10 +145,11 @@ export class PianoRoll {
       const octave = r === rows || NOTE_NAMES[noteAbove]?.startsWith('C');
       grid.append(el('line', { x1: 0, x2: w, y1: y, y2: y, class: octave ? 'h8' : 'h' }));
     }
-    // Vertical hairlines: every step faint, every 4th firmer.
+    // Vertical hairlines: each sixteenth faint, each beat firmer, each bar firmest.
     for (let c = 0; c <= s.length; c++) {
       const x = c * this.cellW;
-      grid.append(el('line', { x1: x, x2: x, y1: 0, y2: gridH, class: c % 4 === 0 ? 'v4' : 'v' }));
+      const cls = c % STEPS_PER_BAR === 0 ? 'v16' : c % STEPS_PER_BEAT === 0 ? 'v4' : 'v';
+      grid.append(el('line', { x1: x, x2: x, y1: 0, y2: gridH, class: cls }));
     }
     this.svg.append(grid);
 
@@ -165,11 +166,15 @@ export class PianoRoll {
     }
     this.labels.append(labels);
 
-    // Step numbers every 4 steps.
+    // Bar numbers at the start of each 4/4 bar (beats too when there is room).
     const steps = el('g', { class: 'labels' });
-    for (let c = 0; c < s.length; c += 4) {
-      const t = el('text', { x: c * this.cellW + 2, y: gridH + 13, class: 'step' });
-      t.textContent = String(c + 1);
+    const beatRoom = this.cellW * STEPS_PER_BEAT >= 34;
+    for (let c = 0; c < s.length; c += STEPS_PER_BEAT) {
+      const bar = Math.floor(c / STEPS_PER_BAR) + 1;
+      const beat = (c % STEPS_PER_BAR) / STEPS_PER_BEAT + 1;
+      if (beat !== 1 && !beatRoom) continue;
+      const t = el('text', { x: c * this.cellW + 2, y: gridH + 13, class: beat === 1 ? 'step bar' : 'step' });
+      t.textContent = beat === 1 ? String(bar) : `${bar}.${beat}`;
       steps.append(t);
     }
     this.svg.append(steps);

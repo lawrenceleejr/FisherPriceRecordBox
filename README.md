@@ -15,8 +15,10 @@ bridges that half-groove, the tine is lifted and plucks. The comb plays
 
 `G3 C4 D4 E4 G4 A4 B4 C5 D5 E5 F5 G5 A5 B5 C6 D6`
 
-and one revolution takes about 25 s. A song is a pattern of steps that repeats
-evenly around the record, for example 32 steps × 2 repeats = 64 steps per turn.
+and one revolution takes about 25 s. Songs are written on a sixteenth-note grid
+and by default fill the whole revolution: 128 steps = 8 bars of 4/4 at about
+77 quarter notes per minute. A shorter pattern can instead repeat several times
+per turn (for example 32 steps × 4).
 
 Recordings suggest the player sounds no more than two tines at the same instant,
 so the editor flags steps with three or more notes in red. To fix one, nudge a
@@ -26,7 +28,8 @@ note to a neighbouring step, or press *Finer grid* first to nudge it by half a s
 
 1. **Melody.** Click or drag in the piano roll to place pins. *Steps* sets the
    pattern length. *Play* (or the space bar) previews the tune at the speed the
-   record will turn. *Edit as text* takes tokens like `C5 E5+C4 . G5`.
+   record will turn. *Edit as text* takes notes with lengths in sixteenths, like
+   `C5:4 E5+C4:2 .:2 G5:8` (quarter, eighth, eighth rest, half).
    Songs import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
    *Undo* and *Redo* (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z) step back through edits; one drag is one step.
    On a phone the roll uses finger-sized cells and scrolls sideways with the note

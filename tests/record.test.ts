@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildRecord } from '../src/geometry';
 import { applyOverrides, REISSUE, validateProfile, VINTAGE } from '../src/profiles';
-import { partsFor, pinsForSide, sideStats, type RecordSpec } from '../src/record';
-import { formatSteps, fromFpr, fromLibraryFile, parseSteps, presetSongs, toFpr, toLibraryFile } from '../src/songs';
+import { MIN_GAP_MM, partsFor, pinsForSide, sideStats, type RecordSpec } from '../src/record';
+import { formatSteps, fromFpr, fromLibraryFile, isLegacyPreset, parseSteps, presetSongs, STEPS_PER_REV, toFpr, toLibraryFile } from '../src/songs';
 import { toBinaryStl } from '../src/stl';
 
 const songs = presetSongs();
@@ -12,8 +12,8 @@ function spec(over: Partial<RecordSpec> = {}): RecordSpec {
     profile: VINTAGE,
     layout: 'one-piece',
     sides: [
-      { song: songs[0], repeats: 2 },
-      { song: songs[1], repeats: 2 },
+      { song: songs[0], repeats: 1 },
+      { song: songs[1], repeats: 1 },
     ],
     bottomRecess: true,
     reverse: false,
@@ -35,6 +35,22 @@ describe('songs', () => {
     expect(back.grid).toEqual(s.grid);
     const lib = fromLibraryFile(JSON.parse(JSON.stringify(toLibraryFile(songs))));
     expect(lib.map((x) => x.grid)).toEqual(songs.map((x) => x.grid));
+  });
+  it('reads lengths in sixteenths and tiles short patterns to fill', () => {
+    const q = parseSteps('q', 'C5:4 .:2 E5:2');
+    expect(q.length).toBe(8);
+    expect(formatSteps(q)).toBe('C5:6 E5:2');
+    const t = parseSteps('t', 'C5:4 E5:4', 32);
+    expect(t.length).toBe(32);
+    expect(t.grid[7].filter(Boolean)).toHaveLength(4);
+    expect(() => parseSteps('x', 'C5:0')).toThrow(/bad length/);
+  });
+  it('recognises the first release presets for upgrading saved work', () => {
+    const old = parseSteps('Twinkle Twinkle', 'C5 C5 G5 G5 A5 A5 G5 . F5 F5 E5 E5 D5 D5 C5 . G5 G5 F5 F5 E5 E5 D5 . G5 G5 F5 F5 E5 E5 D5 .');
+    expect(isLegacyPreset(old)).toBe(true);
+    old.grid[0][0] = true;
+    expect(isLegacyPreset(old)).toBe(false);
+    for (const s of songs) expect(isLegacyPreset(s)).toBe(false);
   });
   it('rejects notes the comb cannot play', () => {
     expect(() => parseSteps('x', 'F4')).toThrow(/not on the comb/);
@@ -71,10 +87,17 @@ describe('pins', () => {
     for (const p of pins) expect(p.angle).toBeCloseTo(p.step * stepDeg, 9);
   });
   it('reports tempo and spacing', () => {
-    const st = sideStats(VINTAGE, { song: songs[0], repeats: 2 })!;
-    expect(st.steps).toBe(64);
-    expect(st.secondsPerLoop).toBeCloseTo(12.5);
+    const st = sideStats(VINTAGE, { song: songs[0], repeats: 1 })!;
+    expect(st.steps).toBe(128);
+    expect(st.secondsPerLoop).toBeCloseTo(25);
     expect(st.tightestGap).toBeGreaterThan(1.2);
+  });
+  it('every preset fills one turn with safely spaced pins', () => {
+    for (const s of songs) {
+      expect(s.length).toBe(STEPS_PER_REV);
+      const st = sideStats(VINTAGE, { song: s, repeats: 1 })!;
+      expect(st.tightestGap, s.name).toBeGreaterThanOrEqual(MIN_GAP_MM);
+    }
   });
 });
 
@@ -93,8 +116,8 @@ describe('geometry', () => {
     const [blank] = await buildRecord(spec({ sides: [{ song: null, repeats: 1 }, { song: null, repeats: 1 }] }));
     const [full] = await buildRecord(spec());
     const pins =
-      pinsForSide(VINTAGE, { song: songs[0], repeats: 2 }).length +
-      pinsForSide(VINTAGE, { song: songs[1], repeats: 2 }).length;
+      pinsForSide(VINTAGE, { song: songs[0], repeats: 1 }).length +
+      pinsForSide(VINTAGE, { song: songs[1], repeats: 1 }).length;
     const perPin = 1.2 * VINTAGE.pinWidth * VINTAGE.grooveDepth;
     // Pins overhang the groove edges a little, so allow a generous band.
     const added = full.volume - blank.volume;
@@ -145,7 +168,7 @@ describe('polyphony', () => {
     expect(crowdedSteps(s)).toEqual([{ step: 0, notes: [7, 9, 11] }]);
     const f = refine(s);
     expect(f.length).toBe(8);
-    expect(formatSteps(f)).toBe('G5+E5+C5 . . . E5+C5 . . .');
+    expect(formatSteps(f)).toBe('G5+E5+C5:4 E5+C5:4');
     for (const p of presetSongs()) expect(crowdedSteps(p)).toEqual([]);
   });
 });
