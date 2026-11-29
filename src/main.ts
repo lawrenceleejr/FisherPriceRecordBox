@@ -121,6 +121,7 @@ const roll = new PianoRoll($('#roll-host'), {
     save();
   },
   onNote: (n) => pluck(profile().notes[n].midi),
+  onBegin: () => checkpoint(),
 });
 
 // ------------------------------------------------------------------ playback
@@ -189,6 +190,71 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// ------------------------------------------------------------------ undo / redo
+//
+// Snapshots of the songs and side choices. checkpoint() is called just before
+// any change, so one drag in the piano roll is one undo step.
+
+interface Snapshot { songs: string; editingId: string; sides: string }
+const undoStack: Snapshot[] = [];
+const redoStack: Snapshot[] = [];
+const HISTORY_LIMIT = 200;
+const undoBtn = $<HTMLButtonElement>('#undo');
+const redoBtn = $<HTMLButtonElement>('#redo');
+
+const snapshot = (): Snapshot => ({
+  songs: JSON.stringify(state.songs),
+  editingId: state.editingId,
+  sides: JSON.stringify(state.sides),
+});
+
+function checkpoint(): void {
+  undoStack.push(snapshot());
+  if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+  redoStack.length = 0;
+  renderHistoryButtons();
+}
+
+function restore(snap: Snapshot): void {
+  stopPlayback();
+  state.songs = JSON.parse(snap.songs) as Song[];
+  state.editingId = snap.editingId;
+  state.sides = JSON.parse(snap.sides) as State['sides'];
+  invalidate();
+  renderAll();
+}
+
+function undo(): void {
+  const snap = undoStack.pop();
+  if (!snap) return;
+  redoStack.push(snapshot());
+  restore(snap);
+}
+
+function redo(): void {
+  const snap = redoStack.pop();
+  if (!snap) return;
+  undoStack.push(snapshot());
+  restore(snap);
+}
+
+function renderHistoryButtons(): void {
+  undoBtn.disabled = !undoStack.length;
+  redoBtn.disabled = !redoStack.length;
+}
+
+undoBtn.onclick = undo;
+redoBtn.onclick = redo;
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  // Let text fields keep their own undo.
+  const t = e.target;
+  if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type === 'text')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
+});
+
 // ------------------------------------------------------------------ melody editor
 
 function songOptions(select: HTMLSelectElement, selected: string | null, allowNone: boolean): void {
@@ -241,7 +307,14 @@ songSelect.onchange = () => {
   renderEditor();
   save();
 };
+// A rename is one undo step per visit to the field.
+let renameCheckpointed = false;
+songName.onfocus = () => (renameCheckpointed = false);
 songName.oninput = () => {
+  if (!renameCheckpointed) {
+    checkpoint();
+    renameCheckpointed = true;
+  }
   editing().name = songName.value || 'Untitled';
   [...songSelect.options].find((o) => o.value === state.editingId)!.text = editing().name;
   renderRecord();
@@ -251,6 +324,7 @@ songLength.onchange = () => {
   const n = parseInt(songLength.value, 10);
   if (!Number.isFinite(n)) return;
   stopPlayback();
+  checkpoint();
   const next = resize(editing(), n);
   replaceSong(next);
   renderEditor();
@@ -259,42 +333,42 @@ songLength.onchange = () => {
   save();
 };
 $<HTMLButtonElement>('#new-song').onclick = () => {
+  checkpoint();
   const s = emptySong(`Song ${state.songs.length + 1}`, 16);
   state.songs.push(s);
   state.editingId = s.id;
   renderAll();
-renderShelf();
 };
 $<HTMLButtonElement>('#dup-song').onclick = () => {
+  checkpoint();
   const src = editing();
   const s: Song = { ...src, id: newId(), name: `${src.name} (copy)`, grid: src.grid.map((r) => [...r]) };
   state.songs.splice(state.songs.indexOf(src) + 1, 0, s);
   state.editingId = s.id;
   renderAll();
-renderShelf();
 };
 $<HTMLButtonElement>('#refine-song').onclick = () => {
   const s = editing();
   if (s.length * 2 > 128) return alert('Songs can have at most 128 steps.');
   stopPlayback();
+  checkpoint();
   replaceSong(refine(s));
   invalidate();
   renderAll();
-renderShelf();
 };
 $<HTMLButtonElement>('#clear-song').onclick = () => {
   const s = editing();
-  if (pinCount(s) && !confirm(`Remove all ${pinCount(s)} pins from “${s.name}”?`)) return;
+  if (!pinCount(s)) return;
+  checkpoint();
   s.grid.forEach((row) => row.fill(false));
   invalidate();
   renderAll();
-renderShelf();
 };
 $<HTMLButtonElement>('#del-song').onclick = () => {
   const s = editing();
   if (state.songs.length === 1) return alert('Keep at least one song.');
-  if (!confirm(`Delete “${s.name}”?`)) return;
   stopPlayback();
+  checkpoint();
   state.songs = state.songs.filter((x) => x !== s);
   state.sides.forEach((side) => {
     if (side.songId === s.id) side.songId = null;
@@ -302,15 +376,14 @@ $<HTMLButtonElement>('#del-song').onclick = () => {
   state.editingId = state.songs[0].id;
   invalidate();
   renderAll();
-renderShelf();
 };
 $<HTMLButtonElement>('#apply-text').onclick = () => {
   try {
     const parsed = parseSteps(editing().name, songText.value);
+    checkpoint();
     replaceSong({ ...parsed, id: state.editingId });
     invalidate();
     renderAll();
-renderShelf();
   } catch (err) {
     textError.textContent = (err as Error).message;
   }
@@ -322,10 +395,10 @@ $<HTMLButtonElement>('#import-song').onclick = async () => {
     const imported = f.name.toLowerCase().endsWith('.json')
       ? fromLibraryFile(JSON.parse(f.text))
       : [fromFpr(f.text, f.name.replace(/\.[^.]+$/, ''))];
+    checkpoint();
     state.songs.push(...imported);
     state.editingId = imported[0].id;
     renderAll();
-renderShelf();
   } catch (err) {
     alert(`Could not import ${f.name}: ${(err as Error).message}`);
   }
@@ -344,6 +417,7 @@ sideEls.forEach((fig, i) => {
   const reps = $<HTMLInputElement>('.side-repeats', fig);
   sel.onchange = () => {
     stopPlayback();
+    checkpoint();
     const song = songById(sel.value || null);
     state.sides[i] = { songId: song?.id ?? null, repeats: song ? defaultRepeats(song.length) : 1 };
     invalidate();
@@ -354,6 +428,7 @@ sideEls.forEach((fig, i) => {
     const n = parseInt(reps.value, 10);
     if (!Number.isFinite(n) || n < 1) return;
     stopPlayback();
+    checkpoint();
     state.sides[i].repeats = Math.min(16, n);
     invalidate();
     renderRecord();
@@ -412,7 +487,6 @@ function renderPrintOptions(): void {
         state.overrides = {};
         invalidate();
         renderAll();
-renderShelf();
       };
       l.append(r, ` ${pr.label}`);
       return l;
@@ -432,7 +506,6 @@ renderShelf();
         state.layout = lay.id;
         invalidate();
         renderAll();
-renderShelf();
       };
       l.append(r, ` ${lay.label}`);
       return l;
@@ -515,7 +588,6 @@ $<HTMLButtonElement>('#reset-dims').onclick = () => {
   state.overrides = {};
   invalidate();
   renderAll();
-renderShelf();
 };
 
 function renderWarnings(): void {
@@ -676,6 +748,7 @@ function currentRecord(name: string): SavedRecord {
 
 function loadRecord(r: SavedRecord): void {
   stopPlayback();
+  checkpoint();
   r.sides.forEach((side, i) => {
     let id: string | null = null;
     if (side.song) {
@@ -697,7 +770,6 @@ function loadRecord(r: SavedRecord): void {
   if (state.sides[0].songId) state.editingId = state.sides[0].songId;
   invalidate();
   renderAll();
-renderShelf();
 }
 
 function renderShelf(): void {
@@ -751,6 +823,7 @@ $<HTMLButtonElement>('#save-record').onclick = () => {
 
 function renderAll(): void {
   renderEditor();
+  renderHistoryButtons();
   renderPrintOptions();
   renderRecord();
   save();

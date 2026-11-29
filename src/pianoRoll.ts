@@ -12,6 +12,8 @@ const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
 
 export interface PianoRollOptions {
   onChange(song: Song): void;
+  /** Called once at the start of each click or drag, before anything changes. */
+  onBegin(): void;
   onNote(note: number): void;
 }
 
@@ -167,6 +169,7 @@ export class PianoRoll {
     e.preventDefault();
     this.svg.setPointerCapture(e.pointerId);
     const [n, c] = cell;
+    this.opts.onBegin();
     this.painting = e.shiftKey || e.button === 2 ? false : !this.song.grid[n][c];
     this.lastCell = '';
     this.paint(n, c);

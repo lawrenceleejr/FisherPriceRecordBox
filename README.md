@@ -28,6 +28,7 @@ note to a neighbouring step, or press *Finer grid* first to nudge it by half a s
    pattern length. *Play* (or the space bar) previews the tune at the speed the
    record will turn. *Edit as text* takes tokens like `C5 E5+C4 . G5`.
    Songs import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
+   *Undo* and *Redo* (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z) step back through edits; one drag is one step.
 2. **Record.** Pick a song for side A and side B and how many times each repeats per
    turn. The drawings show each face at true scale. *Save this record* keeps it,
    with both songs and the print settings, on a shelf in your browser. Your
