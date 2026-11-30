@@ -5,7 +5,7 @@ import { INITIALS_MAX, labelRaise, layoutLabel, type LabelLayout } from './label
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { pluck, playLoop, unlockAudio, type Playback } from './audio';
 import { buildRecord, type MeshData } from './geometry';
-import { PianoRoll, type RollMode } from './pianoRoll';
+import { PianoRoll, type Clip, type RollMode } from './pianoRoll';
 import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides, type Profile } from './profiles';
 import { LAYOUTS, MIN_GAP_MM, sideStats, type Layout, type RecordSpec, type SideSpec } from './record';
 import { RecordView } from './recordView';
@@ -204,6 +204,7 @@ const roll = new PianoRoll($('#roll-host'), {
   onNote: (n) => pluck(profile().notes[n].midi),
   onBegin: () => checkpoint(),
   onSelect: (sel) => renderSelectionBar(sel),
+  onCursor: () => renderSelectionBar(),
 });
 
 // Piano-roll tools: Draw, Select, and (touch screens) Scroll.
@@ -284,6 +285,8 @@ function play(what: string, song: Song, sideIndex: number | null): void {
   const repeats = sideIndex === null ? 1 : state.sides[sideIndex].repeats;
   const secs = sideIndex === null ? stepSeconds(song) : p.secondsPerRev / (song.length * repeats);
   const events = soundingNotes(song).map((n) => ({ tick: n.t, midi: p.notes[n.p].midi }));
+  // The editor plays from the cursor; a record side plays from the start of the turn.
+  const from = sideIndex === null && song.id === state.editingId ? roll.cursor : 0;
   playback = playLoop(events, songTicks(song), secs / TICKS_PER_STEP, (t) => {
     if (t < 0) {
       roll.setPlayhead(-1);
@@ -291,7 +294,7 @@ function play(what: string, song: Song, sideIndex: number | null): void {
       return;
     }
     if (song.id === state.editingId) roll.setPlayhead(t);
-  });
+  }, from);
   // The record angle advances continuously regardless of the pattern loop.
   if (sideIndex !== null) {
     const t0 = performance.now();
@@ -593,13 +596,19 @@ $<HTMLButtonElement>('#export-json').onclick = async () => {
 // ------------------------------------------------------------------ selection & nudging
 
 const selInfo = $('#sel-info');
-const selButtons = [...document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-step], #sel-bar button[data-dp], #sel-snap, #sel-delete, #sel-none')];
+const selButtons = [...document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-step], #sel-bar button[data-dp], #sel-snap, #sel-delete, #sel-none, #sel-copy, #sel-cut')];
+
+/** Copied pins, kept across songs for this visit. */
+let clipboard: Clip | null = null;
 
 function renderSelectionBar(sel: Note[] = roll.selected()): void {
   selButtons.forEach((b) => (b.disabled = !sel.length));
-  $('#dock').classList.toggle('has-sel', sel.length > 0);
+  $<HTMLButtonElement>('#sel-paste').disabled = !clipboard;
+  // On phones the dock shows these controls while pins are selected or there is something to paste.
+  $('#dock').classList.toggle('has-sel', sel.length > 0 || !!clipboard);
+  $('#dock').classList.toggle('has-pins', sel.length > 0);
   if (!sel.length) {
-    selInfo.textContent = 'No pins selected';
+    selInfo.textContent = `Cursor at ${positionLabel(roll.cursor)}`;
     return;
   }
   const s = editing();
@@ -628,6 +637,23 @@ $<HTMLButtonElement>('#sel-snap').onclick = () => roll.snapSelection();
 $<HTMLButtonElement>('#sel-delete').onclick = () => roll.deleteSelection();
 $<HTMLButtonElement>('#sel-all').onclick = () => roll.selectAll();
 $<HTMLButtonElement>('#sel-none').onclick = () => roll.clearSelection();
+
+function copyPins(cut: boolean): void {
+  const clip = cut ? roll.cut() : roll.copy();
+  if (!clip) return;
+  clipboard = clip;
+  const beats = clip.span / (TICKS_PER_STEP * STEPS_PER_BEAT);
+  melodyStatus.textContent = `${cut ? 'Cut' : 'Copied'} ${clip.notes.length} pin${clip.notes.length > 1 ? 's' : ''} (${beats} beat${beats > 1 ? 's' : ''}). Place the cursor on the ruler and paste.`;
+  renderSelectionBar();
+}
+function pastePins(): void {
+  if (!clipboard) return;
+  roll.paste(clipboard);
+  melodyStatus.textContent = `Pasted; the cursor moved on to ${positionLabel(roll.cursor)}, so paste again to continue.`;
+}
+$<HTMLButtonElement>('#sel-copy').onclick = () => copyPins(false);
+$<HTMLButtonElement>('#sel-cut').onclick = () => copyPins(true);
+$<HTMLButtonElement>('#sel-paste').onclick = pastePins;
 const snapSelect = $<HTMLSelectElement>('#snap');
 // "off" (0) drags freely, one tick at a time.
 snapSelect.onchange = () => (roll.snap = Math.max(1, Math.round(Number(snapSelect.value) * TICKS_PER_STEP)));
@@ -640,7 +666,23 @@ document.addEventListener('keydown', (e) => {
     roll.selectAll();
     return;
   }
-  if (e.ctrlKey || e.metaKey || !roll.selected().length) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const k = e.key.toLowerCase();
+    const has = roll.selected().length > 0;
+    if (k === 'c' && has) copyPins(false);
+    else if (k === 'x' && has) copyPins(true);
+    else if (k === 'v' && clipboard) pastePins();
+    else if (k === 'd' && has) roll.duplicate();
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (e.key === 'Home') {
+    e.preventDefault();
+    roll.setCursor(0);
+    return;
+  }
+  if (!roll.selected().length) return;
   const sign = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
   // ← → a step; Shift ¼; Alt/Option 1/32; Alt/Option+Shift 1/128.
   const size = e.altKey ? (e.shiftKey ? FINEST : FINE) : e.shiftKey ? TICKS_PER_STEP / 4 : TICKS_PER_STEP;

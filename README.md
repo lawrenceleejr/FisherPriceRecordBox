@@ -44,6 +44,14 @@ note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quic
      8ths (or 16ths) the first note gets; about 67% is a triplet feel. Notes stay on
      the grid, so swing can be changed or removed later; the preview, the drawings and
      the STL all follow it live.
+   - **Cursor:** click or tap the bar-number ruler under the roll (drag along it to
+     scrub), or click empty space with Select. *Play* (space bar) starts from the
+     cursor; Home puts it back at the start.
+   - **Copy and paste:** Copy (Ctrl/⌘+C) takes the selected pins as whole beats, nudges
+     included; Paste (Ctrl/⌘+V) drops them at the cursor, selects them and moves the
+     cursor past them, so pasting again continues the pattern. Cut (Ctrl/⌘+X) and
+     Duplicate (Ctrl/⌘+D, a copy straight after the selection) work too. The clipboard
+     carries across songs. On phones, Copy, Cut and Paste are in the bottom dock.
    *Steps* sets the pattern length. *Play* (or the space bar) previews the tune at
    the speed the record will turn. *Edit as text* takes notes with lengths in
    sixteenths, like `C5:4 E5+C4:2 .:2 G5:1.5` (quarter, eighth, eighth rest, and a

@@ -141,6 +141,9 @@ svg.roll .notes line.crowd { stroke: var(--accent); stroke-width: 2; }
 .menu-items .hint { display: block; font-size: 0.78rem; }
 body.dropping { outline: 3px dashed var(--select); outline-offset: -8px; }
 svg.roll .playhead { stroke: var(--accent); stroke-width: 1.5; }
+svg.roll .cursor { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.75; pointer-events: none; }
+svg.roll .cursor-mark { fill: var(--accent); pointer-events: none; }
+svg.roll .ruler { fill: transparent; cursor: col-resize; }
 
 .text-edit { margin-top: 0.6rem; }
 .text-edit summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
@@ -299,4 +302,9 @@ body.phone .menu-items button:last-child { border-bottom: none; }
 .dock .sel-bar .sel-info { grid-column: 1 / -1; min-width: 0; font-size: 0.85rem; }
 .dock .sel-bar #sel-delete { grid-column: span 2; }
 .dock .sel-bar #sel-all, .dock .sel-bar .snap { display: none; }
+/* Copy / Cut / Paste take a row of their own in the dock (two columns each). */
+.dock .sel-bar .clip button { grid-column: span 2; }
+/* Nothing selected but something to paste: just the cursor and the clipboard row. */
+.dock:not(.has-pins) .sel-bar > :not(.sel-info):not(.clip),
+.dock:not(.has-pins) .sel-bar .sel-group:not(.clip) { display: none; }
 .dock .sel-bar button[data-step] { white-space: nowrap; font-size: 15px !important; padding: 0 0.15rem; }

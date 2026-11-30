@@ -39,6 +39,13 @@ const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
  */
 export type RollMode = 'paint' | 'select' | 'tap';
 
+/** Copied pins: pitch and offset from the start of the beat the copy began in. */
+export interface Clip {
+  notes: { p: number; dt: number }[];
+  /** Length in ticks, whole beats, so repeated pastes line up. */
+  span: number;
+}
+
 export interface PianoRollOptions {
   /** Notes changed (after a gesture or command). */
   onChange(song: Song): void;
@@ -46,6 +53,8 @@ export interface PianoRollOptions {
   onBegin(): void;
   onNote(note: number): void;
   onSelect(selected: Note[]): void;
+  /** The cursor (where Play starts and Paste lands) moved. */
+  onCursor?(tick: number): void;
 }
 
 const coarse = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -56,7 +65,8 @@ const DOUBLE_MS = 350; // two presses on one pin within this delete it
 type Drag =
   | { kind: 'paint'; id: number; last: string }
   | { kind: 'move'; id: number; x: number; y: number; scroll: number; orig: Map<Note, Note>; dt: number; dp: number; began: boolean; clicked: Note; additive: boolean }
-  | { kind: 'marquee'; id: number; x: number; y: number; rect: SVGRectElement; base: Set<Note> }
+  | { kind: 'marquee'; id: number; x: number; y: number; rect: SVGRectElement; base: Set<Note>; moved: boolean }
+  | { kind: 'scrub'; id: number }
   | { kind: 'tap'; id: number; x: number; y: number; cell: [number, number]; hit: Note | null }
   | { kind: 'pan'; id: number; x: number; scroll: number; samples: { x: number; t: number }[] };
 
@@ -71,6 +81,10 @@ export class PianoRoll {
   private svg: SVGSVGElement;
   private notesLayer: SVGGElement = el('g');
   private playhead: SVGLineElement = el('line');
+  private cursorLine: SVGLineElement = el('line');
+  private cursorMark: SVGPathElement = el('path');
+  /** Where Play starts and Paste lands, in ticks. */
+  cursor = 0;
   private labelW = 34;
   private rowH = 18;
   private cellW = 20;
@@ -156,7 +170,10 @@ export class PianoRoll {
   // ---------------------------------------------------------------- public API
 
   setSong(song: Song | null): void {
-    if (song !== this.song) this.selection.clear();
+    if (song !== this.song) {
+      this.selection.clear();
+      if (song?.id !== this.song?.id) this.cursor = 0;
+    }
     this.song = song;
     // Drop selected notes that no longer exist (after undo, text edits…).
     if (song) for (const n of this.selection) if (!song.notes.includes(n)) this.selection.delete(n);
@@ -220,6 +237,66 @@ export class PianoRoll {
     this.settle();
   }
 
+  /** Move the cursor (where Play starts and Paste lands). */
+  setCursor(tick: number): void {
+    if (!this.song) return;
+    const total = songTicks(this.song);
+    this.cursor = ((Math.round(tick) % total) + total) % total;
+    this.placeCursor();
+    this.opts.onCursor?.(this.cursor);
+  }
+
+  private placeCursor(): void {
+    const x = (this.cursor / TICKS_PER_STEP) * this.cellW;
+    const gridH = NOTE_NAMES.length * this.rowH;
+    this.cursorLine.setAttribute('x1', String(x));
+    this.cursorLine.setAttribute('x2', String(x));
+    this.cursorMark.setAttribute('d', `M${x - 5},${gridH} L${x + 5},${gridH} L${x},${gridH + 7} Z`);
+  }
+
+  /** Copy the selection as whole beats (keeping nudges), or null if nothing is selected. */
+  copy(): Clip | null {
+    const sel = this.selected();
+    if (!sel.length) return null;
+    const beat = TICKS_PER_STEP * STEPS_PER_BEAT;
+    const ts = sel.map((n) => n.t);
+    const anchor = Math.floor(Math.min(...ts) / beat) * beat;
+    const span = Math.max(beat, Math.ceil((Math.max(...ts) - anchor + 1) / beat) * beat);
+    return { notes: sel.map((n) => ({ p: n.p, dt: n.t - anchor })), span };
+  }
+
+  /** Copy, then delete the selection. */
+  cut(): Clip | null {
+    const clip = this.copy();
+    if (clip) this.deleteSelection();
+    return clip;
+  }
+
+  /**
+   * Paste at a tick (the cursor by default). The pasted pins become the selection
+   * and the cursor moves past them, so pasting again continues the pattern.
+   * The record is a loop, so pins past the end wrap to the start.
+   */
+  paste(clip: Clip, at = this.cursor): void {
+    if (!this.song || !clip.notes.length) return;
+    this.opts.onBegin();
+    const total = songTicks(this.song);
+    const added = clip.notes.map((c) => ({ p: c.p, t: (at + c.dt) % total }));
+    this.song.notes.push(...added);
+    this.selection = new Set(added);
+    this.settle();
+    this.setCursor(at + clip.span);
+  }
+
+  /** Paste a copy of the selection straight after it. */
+  duplicate(): void {
+    const clip = this.copy();
+    if (!clip) return;
+    const beat = TICKS_PER_STEP * STEPS_PER_BEAT;
+    const anchor = Math.floor(Math.min(...this.selected().map((n) => n.t)) / beat) * beat;
+    this.paste(clip, anchor + clip.span);
+  }
+
   /** Fractional tick for the playhead, or −1 to hide it. Keeps it in view. */
   setPlayhead(tick: number): void {
     if (!this.song || tick < 0) {
@@ -259,6 +336,7 @@ export class PianoRoll {
     if (!s) return;
     const touch = coarse();
     this.rowH = touch ? 26 : 18;
+    this.axisH = touch ? 28 : 18; // the ruler: a finger-sized target on touch screens
     const minCell = touch ? 30 : 7;
     const avail = Math.max(200, this.host.clientWidth - 2);
     const fitted = Math.max(minCell, Math.min(touch ? 40 : 28, (avail - this.labelW) / s.length));
@@ -310,7 +388,7 @@ export class PianoRoll {
       const bar = Math.floor(c / STEPS_PER_BAR) + 1;
       const beat = (c % STEPS_PER_BAR) / STEPS_PER_BEAT + 1;
       if (beat !== 1 && !beatRoom) continue;
-      const t = el('text', { x: c * this.cellW + 2, y: gridH + 13, class: beat === 1 ? 'step bar' : 'step' });
+      const t = el('text', { x: c * this.cellW + 2, y: gridH + this.axisH - 5, class: beat === 1 ? 'step bar' : 'step' });
       t.textContent = beat === 1 ? String(bar) : `${bar}.${beat}`;
       steps.append(t);
     }
@@ -318,6 +396,13 @@ export class PianoRoll {
 
     this.notesLayer = el('g', { class: 'notes' });
     this.svg.append(this.notesLayer);
+    // The ruler (bar numbers) sets the cursor; the cursor is a dashed line with a marker on the ruler.
+    this.svg.append(el('rect', { class: 'ruler', x: 0, y: gridH, width: w, height: this.axisH }));
+    this.cursorLine = el('line', { class: 'cursor', y1: 0, y2: gridH });
+    this.cursorMark = el('path', { class: 'cursor-mark' });
+    this.svg.append(this.cursorLine, this.cursorMark);
+    this.cursor = Math.min(this.cursor, songTicks(s) - 1);
+    this.placeCursor();
     this.playhead = el('line', { class: 'playhead', y1: 0, y2: gridH, visibility: 'hidden' });
     this.svg.append(this.playhead);
     this.drawNotes();
@@ -501,9 +586,33 @@ export class PianoRoll {
 
   // ---------------------------------------------------------------- pointer handling
 
+  /** Tick under the pointer, snapped like a drag, for placing the cursor. */
+  private tickAt(e: PointerEvent): number {
+    const raw = (this.local(e).x / this.cellW) * TICKS_PER_STEP;
+    return Math.max(0, Math.round(raw / this.snap) * this.snap);
+  }
+
+  private onRuler(e: PointerEvent): boolean {
+    const { y } = this.local(e);
+    const gridH = NOTE_NAMES.length * this.rowH;
+    return y >= gridH && y <= gridH + this.axisH + 4;
+  }
+
   private down(e: PointerEvent): void {
     cancelAnimationFrame(this.glide);
     const s = this.song;
+    if (s && this.onRuler(e)) {
+      // The ruler places the cursor. With touch in Scroll mode a swipe still scrolls.
+      if (this.mode === 'tap' && e.pointerType !== 'mouse') {
+        this.drag = { kind: 'tap', id: e.pointerId, x: e.clientX, y: e.clientY, cell: [-1, 0], hit: null };
+        return;
+      }
+      e.preventDefault();
+      try { this.svg.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+      this.drag = { kind: 'scrub', id: e.pointerId };
+      this.setCursor(this.tickAt(e));
+      return;
+    }
     const cell = this.cellAt(e);
     if (!s || !cell) return;
     const hit = this.noteAt(e);
@@ -565,7 +674,7 @@ export class PianoRoll {
       const { x, y } = this.local(e);
       const rect = el('rect', { class: 'marquee', x, y, width: 0, height: 0 });
       this.svg.append(rect);
-      this.drag = { kind: 'marquee', id: e.pointerId, x, y, rect, base: new Set(additive ? this.selection : []) };
+      this.drag = { kind: 'marquee', id: e.pointerId, x, y, rect, base: new Set(additive ? this.selection : []), moved: false };
       // A press without a drag clears the selection (unless adding to it).
       if (!additive && this.selection.size) {
         this.selection = new Set();
@@ -602,6 +711,9 @@ export class PianoRoll {
         }
         return;
       }
+      case 'scrub':
+        this.setCursor(this.tickAt(e));
+        return;
       case 'pan': {
         this.scroller.scrollLeft = d.scroll - (e.clientX - d.x);
         d.samples.push({ x: e.clientX, t: e.timeStamp });
@@ -628,6 +740,7 @@ export class PianoRoll {
         d.rect.setAttribute('y', String(y0));
         d.rect.setAttribute('width', String(x1 - x0));
         d.rect.setAttribute('height', String(y1 - y0));
+        if (x1 - x0 > 3 || y1 - y0 > 3) d.moved = true;
         const rows = NOTE_NAMES.length;
         const next = new Set(d.base);
         for (const n of this.song.notes) {
@@ -707,6 +820,10 @@ export class PianoRoll {
     this.stopEdge();
     switch (d.kind) {
       case 'tap': {
+        if (d.cell[0] === -1) {
+          this.setCursor(this.tickAt(e));
+          return;
+        }
         if (d.hit) {
           if (this.selection.has(d.hit)) this.selection.delete(d.hit);
           else this.selection.add(d.hit);
@@ -725,6 +842,10 @@ export class PianoRoll {
       }
       case 'marquee':
         d.rect.remove();
+        // In Select, a click on empty space (no box drawn) also places the cursor there.
+        if (!d.moved && this.mode === 'select') this.setCursor(this.tickAt(e));
+        return;
+      case 'scrub':
         return;
       case 'move':
         if (d.began) this.settle();

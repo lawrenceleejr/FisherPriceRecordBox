@@ -102,17 +102,22 @@ export interface Playback {
 }
 
 /**
- * Loop a list of timed notes. Times are in ticks; `onTick` is called (on
- * animation frames) with the current fractional tick so the UI can draw a playhead.
+ * Loop a list of timed notes, starting from `startTick`. Times are in ticks;
+ * `onTick` is called (on animation frames) with the current fractional tick so
+ * the UI can draw a playhead.
  */
 export function playLoop(
   events: { tick: number; midi: number }[],
   totalTicks: number,
   secondsPerTick: number,
   onTick: (tick: number) => void,
+  startTick = 0,
 ): Playback {
   const { ctx } = audio();
-  const sorted = [...events].sort((a, b) => a.tick - b.tick);
+  // Times relative to the start point, wrapping round the loop.
+  const sorted = events
+    .map((e) => ({ tick: (((e.tick - startTick) % totalTicks) + totalTicks) % totalTicks, midi: e.midi }))
+    .sort((a, b) => a.tick - b.tick);
   // The clock does not move until the context is running (it may still be
   // resuming after a tap on a phone), so the loop starts from the first tick
   // that finds it running.
@@ -144,7 +149,7 @@ export function playLoop(
     if (stopped) return;
     if (start === null && ctx.state === 'running' && !sorted.length) start = ctx.currentTime;
     const pos = start === null ? 0 : (ctx.currentTime - start) / secondsPerTick;
-    onTick(pos < 0 ? 0 : pos % totalTicks);
+    onTick(((pos < 0 ? 0 : pos) + startTick) % totalTicks);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
