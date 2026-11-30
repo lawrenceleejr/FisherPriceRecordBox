@@ -88,7 +88,7 @@ svg.roll-labels text { font-size: 11px; fill: var(--muted); }
 svg.roll-labels text.c { fill: var(--ink); }
 svg.roll { display: block; flex: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 svg.roll.mode-paint { touch-action: none; cursor: crosshair; }
-svg.roll.mode-tap { touch-action: pan-x pan-y; cursor: pointer; }
+svg.roll.mode-tap { touch-action: pan-y; cursor: pointer; }
 svg.roll-overview { display: block; margin: 0 0 0.5rem; touch-action: none; cursor: pointer; }
 svg.roll-overview .ov-notes rect { fill: var(--pin); }
 svg.roll-overview .ov-notes rect.crowd { fill: var(--accent); }
@@ -220,8 +220,12 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--hair);
    No page zoom (pinch, double-tap or focusing a small field); the roll zooms instead. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (pointer: coarse) {
-  html { touch-action: pan-x pan-y; overscroll-behavior-y: none; }
-  body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+  /* The page only ever scrolls up and down; it is clipped so nothing can pan it sideways. */
+  html { touch-action: pan-y; overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; }
+  body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; -webkit-tap-highlight-color: transparent; }
+  /* The roll scrolls sideways under script control (axis-locked swipes with momentum),
+     never natively, so it cannot drift on a vertical swipe or rubber-band. */
+  .roll-scroll { overflow-x: hidden; overscroll-behavior: none; touch-action: pan-y; }
   /* iOS zooms into any field whose text is under 16px. */
   input, select, textarea, button, summary { font-size: 16px !important; }
   button, summary, label, select { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

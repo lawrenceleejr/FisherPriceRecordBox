@@ -53,7 +53,8 @@ type Drag =
   | { kind: 'paint'; id: number; last: string }
   | { kind: 'move'; id: number; x: number; y: number; orig: Map<Note, Note>; dt: number; dp: number; began: boolean; clicked: Note; additive: boolean }
   | { kind: 'marquee'; id: number; x: number; y: number; rect: SVGRectElement; base: Set<Note> }
-  | { kind: 'tap'; id: number; x: number; y: number; cell: [number, number]; hit: Note | null };
+  | { kind: 'tap'; id: number; x: number; y: number; cell: [number, number]; hit: Note | null }
+  | { kind: 'pan'; id: number; x: number; scroll: number; samples: { x: number; t: number }[] };
 
 export class PianoRoll {
   private song: Song | null = null;
@@ -73,6 +74,7 @@ export class PianoRoll {
   private overviewRowH = 3;
   private drag: Drag | null = null;
   private lastPress: { note: Note; time: number } | null = null;
+  private glide = 0; // animation frame of a momentum scroll
   mode: RollMode = coarse() ? 'tap' : 'paint';
   /** Ticks that a dragged note snaps to: 4 = a step, 2 = ½, 1 = ¼. */
   snap = TICKS_PER_STEP;
@@ -490,6 +492,7 @@ export class PianoRoll {
   // ---------------------------------------------------------------- pointer handling
 
   private down(e: PointerEvent): void {
+    cancelAnimationFrame(this.glide);
     const s = this.song;
     const cell = this.cellAt(e);
     if (!s || !cell) return;
@@ -552,9 +555,26 @@ export class PianoRoll {
     const d = this.drag;
     if (!d || d.id !== e.pointerId || !this.song) return;
     switch (d.kind) {
-      case 'tap':
-        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP) this.drag = null;
+      case 'tap': {
+        // The browser scrolls the page vertically (touch-action: pan-y). A swipe that is
+        // mostly sideways is ours: it scrolls the roll, locked to that axis.
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (Math.hypot(dx, dy) <= TAP_SLOP) return;
+        if (Math.abs(dx) > Math.abs(dy)) {
+          try { this.svg.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+          this.drag = { kind: 'pan', id: d.id, x: d.x, scroll: this.scroller.scrollLeft, samples: [{ x: e.clientX, t: e.timeStamp }] };
+          this.scroller.scrollLeft -= dx;
+        } else {
+          this.drag = null;
+        }
         return;
+      }
+      case 'pan': {
+        this.scroller.scrollLeft = d.scroll - (e.clientX - d.x);
+        d.samples.push({ x: e.clientX, t: e.timeStamp });
+        if (d.samples.length > 6) d.samples.shift();
+        return;
+      }
       case 'paint': {
         const cell = this.cellAt(e);
         if (!cell) return;
@@ -652,7 +672,28 @@ export class PianoRoll {
         return;
       case 'paint':
         return;
+      case 'pan':
+        this.momentum(d.samples, e.timeStamp);
+        return;
     }
+  }
+
+  /** Keep a flicked roll gliding and slow it down smoothly, like a native scroll view. */
+  private momentum(samples: { x: number; t: number }[], now: number): void {
+    const recent = samples.filter((s) => now - s.t < 100);
+    if (recent.length < 2) return;
+    const a = recent[0], b = recent[recent.length - 1];
+    let v = (b.x - a.x) / Math.max(1, b.t - a.t); // px per ms, finger direction
+    let last = performance.now();
+    const step = (t: number) => {
+      const dt = Math.min(40, t - last);
+      last = t;
+      const before = this.scroller.scrollLeft;
+      this.scroller.scrollLeft = before - v * dt;
+      v *= Math.pow(0.995, dt);
+      if (Math.abs(v) > 0.02 && this.scroller.scrollLeft !== before) this.glide = requestAnimationFrame(step);
+    };
+    this.glide = requestAnimationFrame(step);
   }
 
   private cancel(): void {
