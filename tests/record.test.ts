@@ -296,7 +296,7 @@ describe('centre labels', async () => {
       for (const [hx, hy] of holes) expect(Math.hypot(x - hx, y - hy)).toBeGreaterThan(VINTAGE.driveHoleD / 2 + 0.3);
     }
     // Title above the hole, side letter below it.
-    const title = l.contours.slice(0, -1).flat(), letter = l.contours.slice(-1).flat();
+    const title = l.contours.slice(0, l.titleContours).flat(), letter = l.contours.slice(l.titleContours).flat();
     expect(Math.min(...title.map(([, y]) => y))).toBeGreaterThan(-12);
     expect(Math.max(...letter.map(([, y]) => y))).toBeLessThan(-VINTAGE.centerHoleD / 2);
   });
@@ -304,7 +304,12 @@ describe('centre labels', async () => {
   it('shrinks long titles, then shortens them with an ellipsis', () => {
     const mid = layoutLabel(font, 'Mary Had a Little Lamb', 'B', VINTAGE);
     expect(mid.shortened).toBe(false);
-    expect(mid.capHeight).toBeLessThan(4.6);
+    expect(mid.capHeight).toBeGreaterThanOrEqual(TITLE_CAP_MIN);
+    // Wrapped further round, it must still miss the side letter below the hole.
+    const letter = mid.contours.slice(mid.titleContours).flat();
+    const lx = letter.map(([x]) => x), ly = letter.map(([, y]) => y);
+    const [x0, x1, y0, y1] = [Math.min(...lx) - 1, Math.max(...lx) + 1, Math.min(...ly) - 1, Math.max(...ly) + 1];
+    for (const [x, y] of mid.contours.slice(0, mid.titleContours).flat()) expect(x > x0 && x < x1 && y > y0 && y < y1).toBe(false);
     const long = layoutLabel(font, 'The Quick Brown Fox Jumps Over The Lazy Dog Twice', 'A', VINTAGE);
     expect(long.shortened).toBe(true);
     expect(long.text.endsWith('…')).toBe(true);

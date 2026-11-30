@@ -12,8 +12,10 @@ export type Point = [number, number];
 export type Contour = Point[];
 
 export interface LabelLayout {
-  /** Glyph outlines; fill with the non-zero rule. */
+  /** Glyph outlines; fill with the non-zero rule. Title first, then the side letter. */
   contours: Contour[];
+  /** Number of contours belonging to the title; the rest are the side letter. */
+  titleContours: number;
   /** The text actually set on the arc (upper-cased, maybe shortened). */
   text: string;
   /** Cap height used for the title, mm. */
@@ -31,8 +33,11 @@ export const TITLE_CAP_MAX = 4.6;
 /** Below this the strokes get too thin for a 0.4 mm nozzle. */
 export const TITLE_CAP_MIN = 3.0;
 const SIDE_CAP = 4.2;
-/** Largest arc the title may span, degrees. */
-const MAX_SWEEP = 200;
+/** Arc the title may span, degrees: like the originals at first, wrapping further for long titles. */
+const SWEEP = 200;
+const SWEEP_LONG = 290;
+/** Cap height below which a title wraps further round rather than shrinking. */
+const TITLE_CAP_COMFORT = 3.6;
 const TRACKING = 0.06; // extra letter spacing, in ems
 
 function capRatio(font: Font): number {
@@ -115,18 +120,29 @@ export function layoutLabel(font: Font, title: string, side: 'A' | 'B', p: Profi
   let text = drawable(font, title.toUpperCase().replace(/\s+/g, ' ').trim());
   let shortened = false;
   let cap = Math.min(TITLE_CAP_MAX, (rTop - rFloor) * 0.45);
+  let sweep = SWEEP;
   const fits = (t: string, h: number) => {
     const size = h / ratio;
     const width = advances(font, t, size).reduce((a, b) => a + b, 0) - TRACKING * size;
     const rb = rTop - h;
-    return { width, rb, ok: width <= (rb * MAX_SWEEP * Math.PI) / 180 };
+    return { width, rb, ok: width <= (rb * sweep * Math.PI) / 180 };
   };
   if (text) {
-    // Shrink to fit, then shorten.
+    // Shrink a little, then wrap further round the hole, then shrink to the
+    // printable minimum, and only then shorten.
     let f = fits(text, cap);
-    while (!f.ok && cap > TITLE_CAP_MIN) {
-      cap = Math.max(TITLE_CAP_MIN, cap * 0.95);
+    while (!f.ok && cap > TITLE_CAP_COMFORT) {
+      cap = Math.max(TITLE_CAP_COMFORT, cap * 0.96);
       f = fits(text, cap);
+    }
+    if (!f.ok) {
+      sweep = SWEEP_LONG;
+      cap = TITLE_CAP_MAX;
+      f = fits(text, cap);
+      while (!f.ok && cap > TITLE_CAP_MIN) {
+        cap = Math.max(TITLE_CAP_MIN, cap * 0.96);
+        f = fits(text, cap);
+      }
     }
     while (!f.ok && text.length > 1) {
       text = text.slice(0, -1).trimEnd();
@@ -154,6 +170,8 @@ export function layoutLabel(font: Font, title: string, side: 'A' | 'B', p: Profi
     });
   }
 
+  const titleContours = contours.length;
+
   // Side letter, upright, below the centre hole.
   const sideSize = SIDE_CAP / ratio;
   const w = font.getAdvanceWidth(side, sideSize);
@@ -161,7 +179,7 @@ export function layoutLabel(font: Font, title: string, side: 'A' | 'B', p: Profi
   for (const ct of flatten(font.getPath(side, -w / 2, 0, sideSize).commands))
     contours.push(ct.map(([u, v]) => [u, v + top - SIDE_CAP]));
 
-  return { contours, text, capHeight: cap, shortened };
+  return { contours, titleContours, text, capHeight: cap, shortened };
 }
 
 /** SVG path data for a set of contours. */

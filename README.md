@@ -57,7 +57,11 @@ note and nudge it by ¼ or ½ step so the chord becomes a quick strum.
    selection bar. *Paint* mode lets you drag to add and move pins. A strip above
    the roll shows the whole song; drag it to jump to any part.
 2. **Record.** Pick a song for side A and side B and how many times each repeats per
-   turn. The drawings show each face at true scale. *Save this record* keeps it,
+   turn. The drawings show each face at true scale. Like the originals, each centre
+   label carries the song title in raised capitals arched over the hole, with the side
+   letter below it (Nunito Black, SIL Open Font License). Long titles wrap further
+   round the hole and shrink, down to a printable size, and are shortened with "…"
+   only if they still don't fit. Turn titles off under *Print as*. *Save this record* keeps it,
    with both songs and the print settings, on a shelf in your browser. Your
    current work is also saved automatically, so it is still there after a reload.
 3. **Player and print.**
