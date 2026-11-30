@@ -21,20 +21,32 @@ and by default fill the whole revolution: 128 steps = 8 bars of 4/4 at about
 per turn (for example 32 steps × 4).
 
 Recordings suggest the player sounds no more than two tines at the same instant,
-so the editor flags steps with three or more notes in red. To fix one, nudge a
-note to a neighbouring step, or press *Finer grid* first to nudge it by half a step.
+so the editor flags chords of three or more notes in red. To fix one, select a
+note and nudge it by ¼ or ½ step so the chord becomes a quick strum.
 
 ## Using it
 
-1. **Melody.** Click or drag in the piano roll to place pins. *Steps* sets the
-   pattern length. *Play* (or the space bar) previews the tune at the speed the
-   record will turn. *Edit as text* takes notes with lengths in sixteenths, like
-   `C5:4 E5+C4:2 .:2 G5:8` (quarter, eighth, eighth rest, half).
+1. **Melody.** The piano roll works like a DAW's:
+   - Click an empty cell to add a pin (drag to add more). Click a pin to select it,
+     Shift-click to add to the selection, Shift-drag to box-select, Ctrl/⌘+A for all.
+   - Drag selected pins to move them; *Drag snap* sets whether they snap to a step, ½ or ¼.
+   - The selection bar (or the keyboard) nudges pins: ← → by a step, Shift+← → by ½,
+     Alt/Option+← → by ¼, ↑ ↓ to another tine, Delete to remove, Esc to deselect.
+     *Snap to grid* puts nudged pins back on the nearest step.
+   - Double-click or right-click a pin to delete it.
+   - *Swing* delays every off-beat 8th (or 16th) by ¼–1 step, shown as a percentage
+     (50% is straight, about 67% is a triplet feel). Notes stay on the grid, so swing
+     can be changed or removed later; the preview, the drawings and the STL all follow it.
+   *Steps* sets the pattern length. *Play* (or the space bar) previews the tune at
+   the speed the record will turn. *Edit as text* takes notes with lengths in
+   sixteenths, like `C5:4 E5+C4:2 .:2 G5:1.5` (quarter, eighth, eighth rest, and a
+   note one and a half sixteenths long).
    Songs import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
    *Undo* and *Redo* (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z) step back through edits; one drag is one step.
    On a phone the roll uses finger-sized cells and scrolls sideways with the note
    names pinned on the left. In *Tap & scroll* mode (the default on phones) you swipe
-   to move and tap to toggle a pin. *Paint* mode lets you drag to paint. A strip above
+   to move, tap an empty cell to add a pin and tap pins to select them for the
+   selection bar. *Paint* mode lets you drag to add and move pins. A strip above
    the roll shows the whole song; drag it to jump to any part.
 2. **Record.** Pick a song for side A and side B and how many times each repeats per
    turn. The drawings show each face at true scale. *Save this record* keeps it,

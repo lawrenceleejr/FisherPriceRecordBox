@@ -7,8 +7,10 @@ import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides,
 import { LAYOUTS, MIN_GAP_MM, sideStats, type Layout, type RecordSpec, type SideSpec } from './record';
 import { RecordView } from './recordView';
 import {
-  crowdedSteps, emptySong, formatSteps, MAX_SIMULTANEOUS, fromFpr, fromLibraryFile, newId, NOTE_NAMES, parseSteps, pinCount,
-  isLegacyPreset, presetSongs, refine, resize, STEPS_PER_BEAT, STEPS_PER_REV, toFpr, toLibraryFile, type Song,
+  cloneSong, crowdedTimes, emptySong, formatSteps, fromFpr, fromLibraryFile, fromSongFile, hasOffGridNotes,
+  isLegacyPreset, MAX_SIMULTANEOUS, newId, NOTE_NAMES, parseSteps, pinCount, positionLabel, presetSongs, resize,
+  sameNotes, songTicks, soundingNotes, STEPS_PER_BEAT, STEPS_PER_REV, SWING_AMOUNTS, TICKS_PER_STEP, toFpr,
+  toLibraryFile, toSongFile, type Note, type Song, type SongFile, type Swing,
 } from './songs';
 import { pickTextFile, saveBytes, saveText } from './platform';
 import { toBinaryStl } from './stl';
@@ -156,6 +158,7 @@ const roll = new PianoRoll($('#roll-host'), {
   },
   onNote: (n) => pluck(profile().notes[n].midi),
   onBegin: () => checkpoint(),
+  onSelect: (sel) => renderSelectionBar(sel),
 });
 
 // Touch mode: tap & scroll (swipe moves, tap toggles one pin) or paint (drag paints).
@@ -166,10 +169,11 @@ function setRollMode(mode: RollMode): void {
   document.querySelectorAll<HTMLInputElement>('input[name=roll-mode]').forEach((r) => (r.checked = r.value === mode));
   const touch = window.matchMedia?.('(pointer: coarse)').matches;
   rollHow.textContent = !touch
-    ? 'Click or drag to place pins; drag over pins to erase.'
+    ? 'Click an empty cell to add a pin (drag to add more). Click a pin to select it, Shift-click to add to the selection, ' +
+      'Shift-drag to box-select, drag to move. Double-click or right-click a pin to delete it.'
     : mode === 'tap'
-      ? 'Swipe to scroll; tap a cell to place or remove a pin. Drag the strip above to jump.'
-      : 'Drag to paint pins; drag over pins to erase. Switch to Tap & scroll to move around.';
+      ? 'Swipe to scroll. Tap an empty cell to add a pin; tap pins to select them, then use the buttons above to move or delete them. Drag the strip above to jump.'
+      : 'Drag across empty cells to add pins; drag a pin to move it. Switch to Tap & scroll to move around the song.';
 }
 try {
   const saved = localStorage.getItem(MODE_KEY);
@@ -216,14 +220,14 @@ function play(what: string, song: Song, sideIndex: number | null): void {
   const p = profile();
   const repeats = sideIndex === null ? 1 : state.sides[sideIndex].repeats;
   const secs = sideIndex === null ? stepSeconds(song) : p.secondsPerRev / (song.length * repeats);
-  const midis = p.notes.map((n) => n.midi);
-  playback = playLoop(song.grid, midis, song.length, secs, (s) => {
-    if (s < 0) {
+  const events = soundingNotes(song).map((n) => ({ tick: n.t, midi: p.notes[n.p].midi }));
+  playback = playLoop(events, songTicks(song), secs / TICKS_PER_STEP, (t) => {
+    if (t < 0) {
       roll.setPlayhead(-1);
       recordViews.forEach((v) => v.setPosition(-1, state.reverse));
       return;
     }
-    if (song.id === state.editingId) roll.setPlayhead(s);
+    if (song.id === state.editingId) roll.setPlayhead(t);
   });
   // The record angle advances continuously regardless of the pattern loop.
   if (sideIndex !== null) {
@@ -329,9 +333,9 @@ function chordText(notes: number[]): string {
 }
 
 function crowdSummary(song: Song): string | null {
-  const crowded = crowdedSteps(song);
+  const crowded = crowdedTimes(song);
   if (!crowded.length) return null;
-  const list = crowded.slice(0, 4).map((c) => `step ${c.step + 1} (${chordText(c.notes)})`).join(', ');
+  const list = crowded.slice(0, 4).map((c) => `${positionLabel(c.t)} (${chordText(c.notes)})`).join(', ');
   const more = crowded.length > 4 ? ` and ${crowded.length - 4} more` : '';
   return `${list}${more}`;
 }
@@ -341,8 +345,7 @@ function renderRollWarning(): void {
   const summary = crowdSummary(s);
   $('#roll-warning').textContent = summary
     ? `More than ${MAX_SIMULTANEOUS} notes at once at ${summary}. The player seems to sound only ` +
-      `${MAX_SIMULTANEOUS} tines together, so nudge a note to a neighbouring step` +
-      (s.length * 2 <= 128 ? ', or use Finer grid to nudge it by half a step for a quick strum.' : '.')
+      `${MAX_SIMULTANEOUS} tines together: select one of them and nudge it by ¼ or ½ step for a quick strum.`
     : '';
 }
 
@@ -353,8 +356,7 @@ function renderEditor(): void {
   songLength.value = String(s.length);
   songText.value = formatSteps(s);
   textError.textContent = '';
-  // Doubling a full-length song would pass the 128-step limit.
-  $<HTMLButtonElement>('#refine-song').disabled = s.length * 2 > 128;
+  renderSwing(s);
   roll.setSong(s);
   renderRollWarning();
 }
@@ -404,25 +406,16 @@ $<HTMLButtonElement>('#new-song').onclick = () => {
 $<HTMLButtonElement>('#dup-song').onclick = () => {
   checkpoint();
   const src = editing();
-  const s: Song = { ...src, id: newId(), name: `${src.name} (copy)`, grid: src.grid.map((r) => [...r]) };
+  const s = cloneSong(src, { id: newId(), name: `${src.name} (copy)` });
   state.songs.splice(state.songs.indexOf(src) + 1, 0, s);
   state.editingId = s.id;
-  renderAll();
-};
-$<HTMLButtonElement>('#refine-song').onclick = () => {
-  const s = editing();
-  if (s.length * 2 > 128) return alert('Songs can have at most 128 steps.');
-  stopPlayback();
-  checkpoint();
-  replaceSong(refine(s));
-  invalidate();
   renderAll();
 };
 $<HTMLButtonElement>('#clear-song').onclick = () => {
   const s = editing();
   if (!pinCount(s)) return;
   checkpoint();
-  s.grid.forEach((row) => row.fill(false));
+  s.notes = [];
   invalidate();
   renderAll();
 };
@@ -443,7 +436,7 @@ $<HTMLButtonElement>('#apply-text').onclick = () => {
   try {
     const parsed = parseSteps(editing().name, songText.value);
     checkpoint();
-    replaceSong({ ...parsed, id: state.editingId });
+    replaceSong({ ...parsed, id: state.editingId, swing: editing().swing });
     invalidate();
     renderAll();
   } catch (err) {
@@ -468,8 +461,102 @@ $<HTMLButtonElement>('#import-song').onclick = async () => {
 $<HTMLButtonElement>('#export-song').onclick = async () => {
   const s = editing();
   const fpr = s.length <= 128 && confirm('Export as .fpr (compatible with other Fisher-Price record makers)?\n\nCancel exports every song as a .json library instead.');
+  if (fpr && hasOffGridNotes(s) && !confirm('.fpr files only hold whole steps, so swing and nudged notes will be rounded to the nearest step. Continue?')) return;
   if (fpr) await saveText(`${s.name}.fpr`, toFpr(s));
   else await saveText('record-box-songs.json', JSON.stringify(toLibraryFile(state.songs), null, 1), 'application/json');
+};
+
+// ------------------------------------------------------------------ selection & nudging
+
+const selInfo = $('#sel-info');
+const selButtons = [...document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-dt], #sel-bar button[data-dp], #sel-snap, #sel-delete, #sel-none')];
+
+function renderSelectionBar(sel: Note[] = roll.selected()): void {
+  selButtons.forEach((b) => (b.disabled = !sel.length));
+  if (!sel.length) {
+    selInfo.textContent = 'No pins selected';
+    return;
+  }
+  const s = editing();
+  const sounding = (n: Note) => soundingNotes({ ...s, notes: [n] })[0].t;
+  if (sel.length === 1) {
+    const n = sel[0];
+    selInfo.textContent = `${NOTE_NAMES[n.p]} at ${positionLabel(sounding(n))}`;
+  } else {
+    selInfo.textContent = `${sel.length} pins selected`;
+  }
+  $<HTMLButtonElement>('#sel-snap').disabled = !sel.some((n) => n.t % TICKS_PER_STEP);
+}
+
+document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-dt], #sel-bar button[data-dp]').forEach((b) => {
+  b.onclick = () => roll.moveSelection(Number(b.dataset.dt ?? 0), Number(b.dataset.dp ?? 0));
+});
+$<HTMLButtonElement>('#sel-snap').onclick = () => roll.snapSelection();
+$<HTMLButtonElement>('#sel-delete').onclick = () => roll.deleteSelection();
+$<HTMLButtonElement>('#sel-all').onclick = () => roll.selectAll();
+$<HTMLButtonElement>('#sel-none').onclick = () => roll.clearSelection();
+const snapSelect = $<HTMLSelectElement>('#snap');
+snapSelect.onchange = () => (roll.snap = Number(snapSelect.value));
+
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    e.preventDefault();
+    roll.selectAll();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || !roll.selected().length) return;
+  const sign = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+  if (sign) roll.moveSelection(sign * (e.altKey ? 1 : e.shiftKey ? 2 : TICKS_PER_STEP), 0);
+  else if (e.key === 'ArrowUp') roll.moveSelection(0, 1);
+  else if (e.key === 'ArrowDown') roll.moveSelection(0, -1);
+  else if (e.key === 'Delete' || e.key === 'Backspace') roll.deleteSelection();
+  else if (e.key === 'Escape') roll.clearSelection();
+  else return;
+  e.preventDefault();
+});
+
+// ------------------------------------------------------------------ swing
+
+const swingAmount = $<HTMLSelectElement>('#swing-amount');
+const swingUnit = $<HTMLSelectElement>('#swing-unit');
+
+/** Percentage of the swung pair given to the first note (50% = straight). */
+function swingPercent(unit: Swing['unit'], amount: number): number {
+  const pair = (unit === 8 ? 2 : 1) * 2 * TICKS_PER_STEP;
+  return Math.round(((pair / 2 + amount) / pair) * 100);
+}
+
+const QUARTERS = ['', '¼', '½', '¾', '1'];
+
+function renderSwing(s: Song): void {
+  const unit = s.swing?.unit ?? 8;
+  const amount = s.swing?.amount ?? 0;
+  swingUnit.value = String(unit);
+  swingAmount.replaceChildren(
+    new Option('Straight', '0'),
+    ...SWING_AMOUNTS[unit].map((a) => new Option(`${swingPercent(unit, a)}% (${QUARTERS[a]} step late)`, String(a))),
+  );
+  swingAmount.value = String(amount);
+}
+
+function setSwing(unit: Swing['unit'], amount: number): void {
+  const s = editing();
+  amount = Math.min(amount, Math.max(...SWING_AMOUNTS[unit]));
+  checkpoint();
+  s.swing = amount ? { unit, amount } : undefined;
+  renderEditor();
+  invalidate();
+  renderRecord();
+  save();
+}
+swingAmount.onchange = () => setSwing(Number(swingUnit.value) as Swing['unit'], Number(swingAmount.value));
+swingUnit.onchange = () => {
+  const unit = Number(swingUnit.value) as Swing['unit'];
+  const s = editing();
+  if (s.swing?.amount) setSwing(unit, s.swing.amount);
+  else renderSwing({ ...s, swing: { unit, amount: 0 } });
 };
 
 // ------------------------------------------------------------------ record
@@ -693,7 +780,7 @@ function invalidate(): void {
 
 async function build(): Promise<MeshData[]> {
   const spec = recordSpec();
-  const key = JSON.stringify(spec, (k, v) => (k === 'grid' ? (v as boolean[][]).map((r) => r.map(Number).join('')) : v));
+  const key = JSON.stringify(spec);
   if (cache?.key === key) return cache.meshes;
   buildStatus.textContent = 'Building…';
   await new Promise((r) => setTimeout(r, 20));
@@ -754,7 +841,6 @@ $<HTMLButtonElement>('#preview-3d').onclick = async (e) => {
 
 // ------------------------------------------------------------------ saved records
 
-type SongFile = ReturnType<typeof toLibraryFile>['songs'][number];
 interface SavedRecord {
   id: string;
   name: string;
@@ -790,10 +876,11 @@ function saveShelf(): boolean {
   }
 }
 
-const songFile = (song: Song | null): SongFile | null => (song ? toLibraryFile([song]).songs[0] : null);
-const fileToSong = (f: SongFile): Song => fromLibraryFile({ format: 'fp-record-box', version: 1, songs: [f] })[0];
+const songFile = (song: Song | null): SongFile | null => (song ? toSongFile(song) : null);
+const fileToSong = fromSongFile;
 const sameSong = (a: Song, b: Song) =>
-  a.name === b.name && a.length === b.length && a.grid.every((row, i) => row.every((v, k) => v === b.grid[i][k]));
+  a.name === b.name && sameNotes(a, b) &&
+  (a.swing?.amount ?? 0) === (b.swing?.amount ?? 0) && (a.swing?.unit ?? 8) === (b.swing?.unit ?? 8);
 
 function currentRecord(name: string): SavedRecord {
   return {

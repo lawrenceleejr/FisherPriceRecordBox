@@ -1,6 +1,10 @@
-// Songs are short repeating patterns on the 16 tines of the music-box comb.
-// grid[note][step] is true when a pin plucks `note` at `step`.
-// Notes are indexed from lowest (0 = G3) to highest (15 = D6).
+// Songs are patterns of pins on the 16 tines of the music-box comb.
+//
+// A note is a pitch (0 = G3 … 15 = D6, the comb's tines from low to high) and
+// a time in ticks. The grid is in sixteenth-note *steps*; each step is split
+// into TICKS_PER_STEP ticks so a note can be nudged by ½ or ¼ of a step.
+// Swing is a per-song setting that delays off-beat notes when they sound;
+// the stored notes stay on the grid so swing can be changed or removed.
 
 export const NOTE_NAMES = [
   'G3', 'C4', 'D4', 'E4', 'G4', 'A4', 'B4', 'C5',
@@ -8,40 +12,8 @@ export const NOTE_NAMES = [
 ];
 export const NOTE_COUNT = NOTE_NAMES.length;
 export const MAX_STEPS = 128;
-
-export interface Song {
-  id: string;
-  name: string;
-  /** Number of steps in one loop of the pattern. */
-  length: number;
-  grid: boolean[][];
-}
-
-export function newId(): string {
-  return Math.random().toString(36).slice(2, 10);
-}
-
-export function emptyGrid(length: number): boolean[][] {
-  return Array.from({ length: NOTE_COUNT }, () => new Array<boolean>(length).fill(false));
-}
-
-export function emptySong(name = 'Untitled', length = 16): Song {
-  return { id: newId(), name, length, grid: emptyGrid(length) };
-}
-
-/** Change a song's length, keeping existing pins that still fit. */
-export function resize(song: Song, length: number): Song {
-  length = Math.max(1, Math.min(MAX_STEPS, Math.round(length)));
-  const grid = song.grid.map((row) =>
-    Array.from({ length }, (_, i) => (i < row.length ? row[i] : false)),
-  );
-  return { ...song, length, grid };
-}
-
-export function pinCount(song: Song): number {
-  return song.grid.reduce((n, row) => n + row.filter(Boolean).length, 0);
-}
-
+/** Ticks per sixteenth-note step: notes can sit on quarter-steps. */
+export const TICKS_PER_STEP = 4;
 /** Steps in one beat: the grid is in sixteenth notes. */
 export const STEPS_PER_BEAT = 4;
 /** Steps in one 4/4 bar. */
@@ -49,20 +21,152 @@ export const STEPS_PER_BAR = 16;
 /** Default steps per revolution: 8 bars of 4/4 in sixteenths. */
 export const STEPS_PER_REV = 128;
 
+export interface Note {
+  /** Pitch index, 0 (G3) … 15 (D6). */
+  p: number;
+  /** Time in ticks from the start of the pattern. */
+  t: number;
+}
+
+export interface Swing {
+  /** Swing pairs of eighth notes or of sixteenth notes. */
+  unit: 8 | 16;
+  /** How late the off-beat note sounds, in ticks (¼ step each). 0 = straight. */
+  amount: number;
+}
+
+export interface Song {
+  id: string;
+  name: string;
+  /** Number of sixteenth steps in one loop of the pattern. */
+  length: number;
+  /** Sorted by time then pitch; never two notes with the same p and t. */
+  notes: Note[];
+  swing?: Swing;
+}
+
+export function newId(): string {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+export function emptySong(name = 'Untitled', length = STEPS_PER_REV): Song {
+  return { id: newId(), name, length, notes: [] };
+}
+
+export const songTicks = (song: Song) => song.length * TICKS_PER_STEP;
+
+const byTime = (a: Note, b: Note) => a.t - b.t || a.p - b.p;
+
+/**
+ * Put notes in canonical form: inside the pattern (times wrap, since the
+ * record is a circle), on the comb, sorted, without duplicates.
+ */
+export function normalize(song: Song): Song {
+  const total = songTicks(song);
+  const seen = new Set<string>();
+  const notes: Note[] = [];
+  for (const n of song.notes) {
+    const t = ((Math.round(n.t) % total) + total) % total;
+    const p = Math.round(n.p);
+    if (p < 0 || p >= NOTE_COUNT) continue;
+    const key = `${p}:${t}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    notes.push({ p, t });
+  }
+  notes.sort(byTime);
+  song.notes = notes;
+  return song;
+}
+
+export function cloneSong(song: Song, overrides: Partial<Song> = {}): Song {
+  return {
+    ...song,
+    notes: song.notes.map((n) => ({ ...n })),
+    swing: song.swing ? { ...song.swing } : undefined,
+    ...overrides,
+  };
+}
+
+/** Change a song's length, keeping existing pins that still fit. */
+export function resize(song: Song, length: number): Song {
+  length = Math.max(1, Math.min(MAX_STEPS, Math.round(length)));
+  const total = length * TICKS_PER_STEP;
+  return { ...cloneSong(song), length, notes: song.notes.filter((n) => n.t < total).map((n) => ({ ...n })) };
+}
+
+export function pinCount(song: Song): number {
+  return song.notes.length;
+}
+
+export function sameNotes(a: Song, b: Song): boolean {
+  return (
+    a.length === b.length &&
+    a.notes.length === b.notes.length &&
+    a.notes.every((n, i) => n.p === b.notes[i].p && n.t === b.notes[i].t)
+  );
+}
+
+// ---------------------------------------------------------------- swing & timing
+
+export const SWING_AMOUNTS: Record<Swing['unit'], number[]> = { 8: [1, 2, 3, 4], 16: [1, 2, 3] };
+
+/** The tick at which a stored note actually sounds, after swing. */
+export function soundTick(song: Song, t: number): number {
+  const sw = song.swing;
+  if (!sw || !sw.amount) return t;
+  const pair = (sw.unit === 8 ? 2 : 1) * 2 * TICKS_PER_STEP; // ticks spanned by a swung pair
+  return t % pair === pair / 2 ? (t + sw.amount) % songTicks(song) : t;
+}
+
+/** Notes as they sound and as they are pinned: swing applied, sorted, de-duplicated. */
+export function soundingNotes(song: Song): Note[] {
+  const total = songTicks(song);
+  const seen = new Set<string>();
+  const out: Note[] = [];
+  for (const n of song.notes) {
+    const t = soundTick(song, n.t) % total;
+    const key = `${n.p}:${t}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ p: n.p, t });
+  }
+  return out.sort(byTime);
+}
+
+const FRACTIONS = ['', '¼', '½', '¾'];
+
+/** Musical position of a tick: bar.beat.sixteenth, plus a fraction when nudged. */
+export function positionLabel(t: number): string {
+  const step = Math.floor(t / TICKS_PER_STEP);
+  const frac = t % TICKS_PER_STEP;
+  const bar = Math.floor(step / STEPS_PER_BAR) + 1;
+  const beat = Math.floor((step % STEPS_PER_BAR) / STEPS_PER_BEAT) + 1;
+  const six = (step % STEPS_PER_BEAT) + 1;
+  return `${bar}.${beat}.${six}${frac ? ` +${FRACTIONS[frac]}` : ''}`;
+}
+
+// ---------------------------------------------------------------- text format
+
+const fmtSteps = (ticks: number) => String(+(ticks / TICKS_PER_STEP).toFixed(2));
+
 /**
  * Parse a whitespace-separated list of events. Each token is
  *   "C5"      one note          "C5+C4"  several notes at once
  *   "."       a rest
- * optionally followed by ":n", the number of sixteenth steps it lasts
- * (default 1). Pins have no length, so "C5:4" is a pin then three rests.
- * With `fill`, a shorter pattern is repeated (or padded) to that length.
+ * optionally followed by ":n", how many sixteenth steps until the next event
+ * (default 1; quarters allowed, e.g. C5:1.5). Pins have no length, so "C5:4"
+ * is a pin followed by three steps of silence.
+ * With `fill` (in steps), a shorter pattern is repeated (or padded) to that length.
  */
 export function parseSteps(name: string, text: string, fill?: number): Song {
-  const events: { notes: number[]; len: number }[] = [];
+  const events: { notes: number[]; ticks: number }[] = [];
   for (const tok of text.trim().split(/\s+/).filter(Boolean)) {
     const [body, lenStr] = tok.split(':');
-    const len = lenStr === undefined ? 1 : parseInt(lenStr, 10);
-    if (!Number.isInteger(len) || len < 1) throw new Error(`"${tok}" has a bad length; use e.g. C5:4`);
+    const len = lenStr === undefined ? 1 : Number(lenStr);
+    const ticks = len * TICKS_PER_STEP;
+    if (!Number.isFinite(len) || len <= 0 || Math.abs(ticks - Math.round(ticks)) > 1e-9)
+      throw new Error(`"${tok}" has a bad length; use steps in quarters, e.g. C5:4 or C5:1.5`);
     const notes: number[] = [];
     if (body !== '.' && body !== '-') {
       for (const n of body.split('+')) {
@@ -71,37 +175,42 @@ export function parseSteps(name: string, text: string, fill?: number): Song {
         notes.push(idx);
       }
     }
-    events.push({ notes, len });
+    events.push({ notes, ticks: Math.round(ticks) });
   }
-  const patternLen = events.reduce((n, e) => n + e.len, 0);
-  if (patternLen > MAX_STEPS) throw new Error(`That is ${patternLen} steps; the most is ${MAX_STEPS}.`);
-  const length = Math.max(1, fill && fill > patternLen ? fill : patternLen);
+  const patternTicks = events.reduce((n, e) => n + e.ticks, 0);
+  const patternSteps = Math.ceil(patternTicks / TICKS_PER_STEP);
+  if (patternSteps > MAX_STEPS) throw new Error(`That is ${patternSteps} steps; the most is ${MAX_STEPS}.`);
+  const length = Math.max(1, fill && fill > patternSteps ? fill : patternSteps);
   const song = emptySong(name, length);
-  const tile = fill && patternLen && fill % patternLen === 0 ? fill / patternLen : 1;
-  for (let t = 0; t < tile; t++) {
-    let step = t * patternLen;
+  const fillTicks = length * TICKS_PER_STEP;
+  const tile = fill && patternTicks && fillTicks % patternTicks === 0 ? fillTicks / patternTicks : 1;
+  for (let k = 0; k < tile; k++) {
+    let t = k * patternTicks;
     for (const e of events) {
-      for (const n of e.notes) song.grid[n][step] = true;
-      step += e.len;
+      for (const p of e.notes) song.notes.push({ p, t });
+      t += e.ticks;
     }
   }
-  return song;
+  return normalize(song);
 }
 
-/** Inverse of parseSteps, folding rests into the note before them. */
+/** Inverse of parseSteps (swing is not part of the text). */
 export function formatSteps(song: Song): string {
+  const total = songTicks(song);
+  const times = [...new Set(song.notes.map((n) => n.t))].sort((a, b) => a - b);
   const out: string[] = [];
-  let s = 0;
-  while (s < song.length) {
-    const notes = NOTE_NAMES.filter((_, i) => song.grid[i][s]).reverse();
-    let len = 1;
-    while (s + len < song.length && song.grid.every((row) => !row[s + len])) len++;
-    const body = notes.length ? notes.join('+') : '.';
-    out.push(len > 1 ? `${body}:${len}` : body);
-    s += len;
-  }
+  const token = (body: string, ticks: number) =>
+    out.push(ticks === TICKS_PER_STEP ? body : `${body}:${fmtSteps(ticks)}`);
+  if (!times.length) return `.:${song.length}`;
+  if (times[0] > 0) token('.', times[0]);
+  times.forEach((t, i) => {
+    const body = song.notes.filter((n) => n.t === t).map((n) => NOTE_NAMES[n.p]).reverse().join('+');
+    token(body, (i + 1 < times.length ? times[i + 1] : total) - t);
+  });
   return out.join(' ');
 }
+
+// ---------------------------------------------------------------- presets
 
 // Public-domain tunes arranged for the 16-note comb, in sixteenth-note steps
 // (C5:4 is a quarter note). Each fills one revolution of 8 bars.
@@ -151,43 +260,59 @@ let legacy: Song[] | null = null;
 /** True for a song identical to one of the first release's presets. */
 export function isLegacyPreset(song: Song): boolean {
   legacy ??= LEGACY_PRESET_TEXT.map((t) => parseSteps('', t));
-  return legacy.some(
-    (l) => l.length === song.length && l.grid.every((row, i) => row.every((v, k) => v === song.grid[i][k])),
-  );
+  return legacy.some((l) => sameNotes(l, song));
 }
 
 // ---------------------------------------------------------------- files
 
+/** A song as stored in files and browser storage. Version 1 used `rows`. */
+export interface SongFile {
+  name: string;
+  length: number;
+  /** [pitch, tick] pairs (version 2). */
+  notes?: [number, number][];
+  /** [unit, amount] (version 2). */
+  swing?: [number, number];
+  /** One '+'/'-' string per pitch, one char per step (version 1). */
+  rows?: string[];
+}
+
 export interface LibraryFile {
   format: 'fp-record-box';
-  version: 1;
-  songs: { name: string; length: number; rows: string[] }[];
+  version: 1 | 2;
+  songs: SongFile[];
+}
+
+export function toSongFile(s: Song): SongFile {
+  const f: SongFile = { name: s.name, length: s.length, notes: s.notes.map((n) => [n.p, n.t]) };
+  if (s.swing?.amount) f.swing = [s.swing.unit, s.swing.amount];
+  return f;
+}
+
+export function fromSongFile(s: SongFile): Song {
+  const length = Math.max(1, Math.min(MAX_STEPS, Number(s.length) | 0));
+  const song = emptySong(String(s.name ?? 'Imported'), length);
+  if (Array.isArray(s.notes)) {
+    song.notes = s.notes.map(([p, t]) => ({ p: Number(p), t: Number(t) }));
+  } else if (Array.isArray(s.rows)) {
+    s.rows.slice(0, NOTE_COUNT).forEach((row, p) => {
+      for (let k = 0; k < length; k++) if (row[k] === '+') song.notes.push({ p, t: k * TICKS_PER_STEP });
+    });
+  }
+  if (Array.isArray(s.swing) && (s.swing[0] === 8 || s.swing[0] === 16) && s.swing[1] > 0)
+    song.swing = { unit: s.swing[0], amount: Math.min(4, Math.round(s.swing[1])) };
+  return normalize(song);
 }
 
 export function toLibraryFile(songs: Song[]): LibraryFile {
-  return {
-    format: 'fp-record-box',
-    version: 1,
-    songs: songs.map((s) => ({
-      name: s.name,
-      length: s.length,
-      rows: s.grid.map((row) => row.map((b) => (b ? '+' : '-')).join('')),
-    })),
-  };
+  return { format: 'fp-record-box', version: 2, songs: songs.map(toSongFile) };
 }
 
 export function fromLibraryFile(data: unknown): Song[] {
   const f = data as LibraryFile;
   if (!f || f.format !== 'fp-record-box' || !Array.isArray(f.songs))
     throw new Error('Not a Record Box song file.');
-  return f.songs.map((s) => {
-    const length = Math.max(1, Math.min(MAX_STEPS, s.length | 0));
-    const song = emptySong(String(s.name ?? 'Imported'), length);
-    s.rows.slice(0, NOTE_COUNT).forEach((row, i) => {
-      for (let k = 0; k < length; k++) song.grid[i][k] = row[k] === '+';
-    });
-    return song;
-  });
+  return f.songs.map(fromSongFile);
 }
 
 /**
@@ -200,15 +325,19 @@ export function fromFpr(text: string, fallbackName = 'Imported'): Song {
   if (rows.length < NOTE_COUNT) throw new Error('An .fpr file needs 16 rows of + and -.');
   const title = lines.find((l) => l.trim() && !/^[+-]+$/.test(l.trim()))?.trim();
   const length = Math.min(MAX_STEPS, Math.max(...rows.slice(0, NOTE_COUNT).map((r) => r.length)));
-  const song = emptySong(title || fallbackName, length);
-  rows.slice(0, NOTE_COUNT).forEach((row, i) => {
-    for (let k = 0; k < length; k++) song.grid[i][k] = row[k] === '+';
-  });
-  return song;
+  return fromSongFile({ name: title || fallbackName, length, rows: rows.slice(0, NOTE_COUNT) });
 }
 
+/** .fpr has whole steps only, so swing and nudges are rounded to the nearest step. */
 export function toFpr(song: Song): string {
-  return song.grid.map((row) => row.map((b) => (b ? '+' : '-')).join('')).join('\n') + '\n' + song.name;
+  const rows = Array.from({ length: NOTE_COUNT }, () => new Array<string>(song.length).fill('-'));
+  for (const n of soundingNotes(song)) rows[n.p][Math.round(n.t / TICKS_PER_STEP) % song.length] = '+';
+  return rows.map((r) => r.join('')).join('\n') + '\n' + song.name;
+}
+
+/** True if exporting to .fpr would move any note. */
+export function hasOffGridNotes(song: Song): boolean {
+  return soundingNotes(song).some((n) => n.t % TICKS_PER_STEP !== 0);
 }
 
 // ---------------------------------------------------------------- polyphony
@@ -219,24 +348,13 @@ export function toFpr(song: Song): string {
  */
 export const MAX_SIMULTANEOUS = 2;
 
-/** Steps that ask for more simultaneous notes than the player seems to manage. */
-export function crowdedSteps(song: Song, limit = MAX_SIMULTANEOUS): { step: number; notes: number[] }[] {
-  const out: { step: number; notes: number[] }[] = [];
-  for (let s = 0; s < song.length; s++) {
-    const notes: number[] = [];
-    for (let n = 0; n < song.grid.length; n++) if (song.grid[n][s]) notes.push(n);
-    if (notes.length > limit) out.push({ step: s, notes });
+/** Sounding times (ticks) that ask for more simultaneous notes than the player seems to manage. */
+export function crowdedTimes(song: Song, limit = MAX_SIMULTANEOUS): { t: number; notes: number[] }[] {
+  const groups = new Map<number, number[]>();
+  for (const n of soundingNotes(song)) {
+    const g = groups.get(n.t);
+    if (g) g.push(n.p);
+    else groups.set(n.t, [n.p]);
   }
-  return out;
-}
-
-/**
- * Double the grid resolution (each step becomes a step and a rest) so a note
- * can be nudged by half a step. The tune keeps the same duration per loop.
- */
-export function refine(song: Song): Song {
-  const length = song.length * 2;
-  if (length > MAX_STEPS) return song;
-  const grid = song.grid.map((row) => Array.from({ length }, (_, i) => i % 2 === 0 && row[i / 2]));
-  return { ...song, length, grid };
+  return [...groups].filter(([, ps]) => ps.length > limit).map(([t, notes]) => ({ t, notes }));
 }

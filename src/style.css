@@ -13,6 +13,7 @@
   --field: #ffffff;
   --warn: #8a5a00;
   --error: #a00000;
+  --select: #1f5fbf;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -28,6 +29,7 @@
     --field: #1e1e1e;
     --warn: #e0b050;
     --error: #ff6b5e;
+    --select: #7fb0ff;
     color-scheme: dark;
   }
 }
@@ -107,7 +109,18 @@ svg.roll .labels text { font-size: 11px; fill: var(--muted); }
 svg.roll .labels text.c { fill: var(--ink); }
 svg.roll .labels text.step { font-size: 10px; }
 svg.roll .notes rect { fill: var(--pin); }
+svg.roll .notes rect { cursor: grab; }
 svg.roll .notes rect.crowd { fill: var(--accent); }
+svg.roll .notes rect.sel { fill: var(--select); }
+svg.roll .notes rect.sel.crowd { fill: var(--accent); stroke: var(--select); stroke-width: 2; }
+svg.roll .marquee { fill: var(--select); fill-opacity: 0.08; stroke: var(--select); stroke-width: 1; stroke-dasharray: 3 2; }
+svg.roll-overview .ov-notes rect.sel { fill: var(--select); }
+.sel-bar { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; align-items: center; margin: 0 0 0.5rem; font-size: 0.85rem; }
+.sel-bar button { padding: 0.1rem 0.45rem; font-size: 0.85rem; }
+.sel-bar .sel-info { min-width: 9.5rem; color: var(--muted); font-style: italic; }
+.sel-bar .sel-group { display: inline-flex; gap: 0.2rem; }
+.sel-bar .snap { color: var(--muted); display: inline-flex; gap: 0.3rem; align-items: center; margin-left: auto; }
+@media (pointer: coarse) { .sel-bar button { min-height: 2.2rem; min-width: 2.4rem; } }
 svg.roll .notes line.crowd { stroke: var(--accent); stroke-width: 2; }
 .roll-warning { color: var(--warn); font-size: 0.88rem; margin: 0.4rem 0 0; }
 .roll-warning:empty { display: none; }

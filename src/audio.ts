@@ -102,33 +102,38 @@ export interface Playback {
 }
 
 /**
- * Loop a grid of notes. `onStep` is called (on animation frames) with the
- * current fractional step so the UI can draw a playhead.
+ * Loop a list of timed notes. Times are in ticks; `onTick` is called (on
+ * animation frames) with the current fractional tick so the UI can draw a playhead.
  */
 export function playLoop(
-  grid: boolean[][],
-  midis: number[],
-  length: number,
-  secondsPerStep: number,
-  onStep: (step: number) => void,
+  events: { tick: number; midi: number }[],
+  totalTicks: number,
+  secondsPerTick: number,
+  onTick: (tick: number) => void,
 ): Playback {
   const { ctx } = audio();
+  const sorted = [...events].sort((a, b) => a.tick - b.tick);
   // The clock does not move until the context is running (it may still be
   // resuming after a tap on a phone), so the loop starts from the first tick
   // that finds it running.
   let start: number | null = null;
-  let nextStep = 0;
+  let loop = 0;
+  let index = 0;
   let stopped = false;
   const lookahead = 0.15;
 
   const schedule = () => {
-    if (stopped || ctx.state !== 'running') return;
+    if (stopped || ctx.state !== 'running' || !sorted.length) return;
     if (start === null) start = ctx.currentTime + 0.05;
-    while (start + nextStep * secondsPerStep < ctx.currentTime + lookahead) {
-      const s = nextStep % length;
-      const when = start + nextStep * secondsPerStep;
-      for (let n = 0; n < grid.length; n++) if (grid[n][s]) pluck(midis[n], when);
-      nextStep++;
+    for (;;) {
+      const e = sorted[index];
+      const when = start + (loop * totalTicks + e.tick) * secondsPerTick;
+      if (when >= ctx.currentTime + lookahead) break;
+      pluck(e.midi, when);
+      if (++index === sorted.length) {
+        index = 0;
+        loop++;
+      }
     }
   };
   const timer = setInterval(schedule, 40);
@@ -137,8 +142,9 @@ export function playLoop(
   let raf = 0;
   const frame = () => {
     if (stopped) return;
-    const pos = start === null ? 0 : (ctx.currentTime - start) / secondsPerStep;
-    onStep(pos < 0 ? 0 : pos % length);
+    if (start === null && ctx.state === 'running' && !sorted.length) start = ctx.currentTime;
+    const pos = start === null ? 0 : (ctx.currentTime - start) / secondsPerTick;
+    onTick(pos < 0 ? 0 : pos % totalTicks);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
@@ -148,7 +154,7 @@ export function playLoop(
       stopped = true;
       clearInterval(timer);
       cancelAnimationFrame(raf);
-      onStep(-1);
+      onTick(-1);
     },
   };
 }

@@ -1,7 +1,7 @@
 // Turns songs into pin positions on a record, independent of any 3D library.
 
 import type { Profile } from './profiles';
-import type { Song } from './songs';
+import { soundingNotes, songTicks, TICKS_PER_STEP, type Song } from './songs';
 
 export type Layout = 'one-piece' | 'halves' | 'single';
 
@@ -35,7 +35,8 @@ export interface SideSpec {
 
 export interface Pin {
   note: number;
-  step: number;
+  /** Position in ticks from the start of the revolution. */
+  tick: number;
   /** Degrees, counter-clockwise from +X when the side faces up. */
   angle: number;
   rIn: number;
@@ -60,24 +61,24 @@ export function stepsPerRev(side: SideSpec): number {
 
 /**
  * Pin positions for one side, as seen with that side facing up.
- * Step k sits at angle k·360/N. With the side facing up the record turns
- * clockwise under the comb, so increasing angles reach the comb in order.
+ * A tick k of N per revolution sits at angle k·360/N. With the side facing up
+ * the record turns clockwise under the comb, so increasing angles reach the
+ * comb in order. Swing and nudges are already in the sounding ticks.
  */
 export function pinsForSide(profile: Profile, side: SideSpec, reverse = false): Pin[] {
   const song = side.song;
   if (!song) return [];
-  const n = stepsPerRev(side);
+  const repeats = Math.max(1, side.repeats);
+  const loop = songTicks(song);
+  const total = loop * repeats;
   const dir = reverse ? -1 : 1;
+  const sounding = soundingNotes(song).filter((n) => n.p < profile.notes.length);
   const pins: Pin[] = [];
-  for (let rep = 0; rep < Math.max(1, side.repeats); rep++) {
-    for (let note = 0; note < profile.notes.length && note < song.grid.length; note++) {
-      const row = song.grid[note];
-      for (let s = 0; s < song.length; s++) {
-        if (!row[s]) continue;
-        const step = rep * song.length + s;
-        const track = profile.notes[note];
-        pins.push({ note, step, angle: (dir * step * 360) / n, rIn: track.rIn, rOut: track.rOut });
-      }
+  for (let rep = 0; rep < repeats; rep++) {
+    for (const n of sounding) {
+      const tick = rep * loop + n.t;
+      const track = profile.notes[n.p];
+      pins.push({ note: n.p, tick, angle: (dir * tick * 360) / total, rIn: track.rIn, rOut: track.rOut });
     }
   }
   return pins;
@@ -96,16 +97,17 @@ export interface SideStats {
 export function sideStats(profile: Profile, side: SideSpec): SideStats | null {
   if (!side.song) return null;
   const steps = stepsPerRev(side);
+  const totalTicks = steps * TICKS_PER_STEP;
   const pins = pinsForSide(profile, side);
   let tightestGap = Infinity;
   let tightestNote = -1;
   for (let note = 0; note < profile.notes.length; note++) {
-    const ss = pins.filter((p) => p.note === note).map((p) => p.step).sort((a, b) => a - b);
-    if (ss.length < 2) continue;
+    const ts = pins.filter((p) => p.note === note).map((p) => p.tick).sort((a, b) => a - b);
+    if (ts.length < 2) continue;
     const r = profile.notes[note].rIn;
-    for (let i = 0; i < ss.length; i++) {
-      const d = i + 1 < ss.length ? ss[i + 1] - ss[i] : ss[0] + steps - ss[i];
-      const gap = (2 * Math.PI * r * d) / steps - profile.pinWidth;
+    for (let i = 0; i < ts.length; i++) {
+      const d = i + 1 < ts.length ? ts[i + 1] - ts[i] : ts[0] + totalTicks - ts[i];
+      const gap = (2 * Math.PI * r * d) / totalTicks - profile.pinWidth;
       if (gap < tightestGap) {
         tightestGap = gap;
         tightestNote = note;

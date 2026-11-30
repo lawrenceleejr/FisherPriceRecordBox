@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildRecord } from '../src/geometry';
 import { applyOverrides, REISSUE, validateProfile, VINTAGE } from '../src/profiles';
 import { MIN_GAP_MM, partsFor, pinsForSide, sideStats, type RecordSpec } from '../src/record';
-import { formatSteps, fromFpr, fromLibraryFile, isLegacyPreset, parseSteps, presetSongs, STEPS_PER_REV, toFpr, toLibraryFile } from '../src/songs';
+import {
+  crowdedTimes, formatSteps, fromFpr, fromLibraryFile, hasOffGridNotes, isLegacyPreset, normalize, parseSteps,
+  positionLabel, presetSongs, soundingNotes, STEPS_PER_REV, TICKS_PER_STEP, toFpr, toLibraryFile,
+} from '../src/songs';
 import { toBinaryStl } from '../src/stl';
 
 const songs = presetSongs();
@@ -25,16 +28,16 @@ function spec(over: Partial<RecordSpec> = {}): RecordSpec {
 describe('songs', () => {
   it('presets only use notes on the comb and round-trip through text', () => {
     for (const s of songs) {
-      expect(parseSteps(s.name, formatSteps(s)).grid).toEqual(s.grid);
+      expect(parseSteps(s.name, formatSteps(s)).notes).toEqual(s.notes);
     }
   });
   it('round-trips the .fpr and library formats', () => {
     const s = songs[2];
     const back = fromFpr(toFpr(s));
     expect(back.name).toBe(s.name);
-    expect(back.grid).toEqual(s.grid);
+    expect(back.notes).toEqual(s.notes);
     const lib = fromLibraryFile(JSON.parse(JSON.stringify(toLibraryFile(songs))));
-    expect(lib.map((x) => x.grid)).toEqual(songs.map((x) => x.grid));
+    expect(lib.map((x) => x.notes)).toEqual(songs.map((x) => x.notes));
   });
   it('reads lengths in sixteenths and tiles short patterns to fill', () => {
     const q = parseSteps('q', 'C5:4 .:2 E5:2');
@@ -42,13 +45,13 @@ describe('songs', () => {
     expect(formatSteps(q)).toBe('C5:6 E5:2');
     const t = parseSteps('t', 'C5:4 E5:4', 32);
     expect(t.length).toBe(32);
-    expect(t.grid[7].filter(Boolean)).toHaveLength(4);
+    expect(t.notes.filter((n) => n.p === 7)).toHaveLength(4);
     expect(() => parseSteps('x', 'C5:0')).toThrow(/bad length/);
   });
   it('recognises the first release presets for upgrading saved work', () => {
     const old = parseSteps('Twinkle Twinkle', 'C5 C5 G5 G5 A5 A5 G5 . F5 F5 E5 E5 D5 D5 C5 . G5 G5 F5 F5 E5 E5 D5 . G5 G5 F5 F5 E5 E5 D5 .');
     expect(isLegacyPreset(old)).toBe(true);
-    old.grid[0][0] = true;
+    old.notes.push({ p: 0, t: 0 });
     expect(isLegacyPreset(old)).toBe(false);
     for (const s of songs) expect(isLegacyPreset(s)).toBe(false);
   });
@@ -81,10 +84,9 @@ describe('pins', () => {
   it('repeats the pattern evenly around the record', () => {
     const side = { song: songs[0], repeats: 2 };
     const pins = pinsForSide(VINTAGE, side);
-    const perLoop = songs[0].grid.flat().filter(Boolean).length;
-    expect(pins.length).toBe(perLoop * 2);
-    const stepDeg = 360 / (songs[0].length * 2);
-    for (const p of pins) expect(p.angle).toBeCloseTo(p.step * stepDeg, 9);
+    expect(pins.length).toBe(songs[0].notes.length * 2);
+    const tickDeg = 360 / (songs[0].length * TICKS_PER_STEP * 2);
+    for (const p of pins) expect(p.angle).toBeCloseTo(p.tick * tickDeg, 9);
   });
   it('reports tempo and spacing', () => {
     const st = sideStats(VINTAGE, { song: songs[0], repeats: 1 })!;
@@ -162,13 +164,52 @@ describe('geometry', () => {
 });
 
 describe('polyphony', () => {
-  it('flags steps with more than two notes and keeps loop timing when refining', async () => {
-    const { crowdedSteps, refine } = await import('../src/songs');
+  it('flags more than two notes sounding at the same instant', () => {
     const s = parseSteps('c', 'C5+E5+G5 . C5+E5 .');
-    expect(crowdedSteps(s)).toEqual([{ step: 0, notes: [7, 9, 11] }]);
-    const f = refine(s);
-    expect(f.length).toBe(8);
-    expect(formatSteps(f)).toBe('G5+E5+C5:4 E5+C5:4');
-    for (const p of presetSongs()) expect(crowdedSteps(p)).toEqual([]);
+    expect(crowdedTimes(s)).toEqual([{ t: 0, notes: [7, 9, 11] }]);
+    for (const p of presetSongs()) expect(crowdedTimes(p)).toEqual([]);
+    // Nudging one note by a quarter step spreads the chord into a strum.
+    s.notes.find((n) => n.p === 11)!.t += 1;
+    expect(crowdedTimes(normalize(s))).toEqual([]);
+  });
+});
+
+describe('nudging and swing', () => {
+  it('keeps quarter-step positions through text, library files and pins', () => {
+    const s = parseSteps('n', 'C5:1.25 E5:0.75 G5:2');
+    expect(s.notes).toEqual([{ p: 7, t: 0 }, { p: 9, t: 5 }, { p: 11, t: 8 }]);
+    expect(formatSteps(s)).toBe('C5:1.25 E5:0.75 G5:2');
+    const back = fromLibraryFile(JSON.parse(JSON.stringify(toLibraryFile([s]))))[0];
+    expect(back.notes).toEqual(s.notes);
+    const pins = pinsForSide(VINTAGE, { song: s, repeats: 1 });
+    expect(pins.map((p) => p.angle)).toEqual([0, (5 * 360) / (4 * 4), (8 * 360) / (4 * 4)]);
+    expect(hasOffGridNotes(s)).toBe(true);
+    expect(() => parseSteps('x', 'C5:0.3')).toThrow(/bad length/);
+  });
+
+  it('reads first-release (row) song files', () => {
+    const [s] = fromLibraryFile({ format: 'fp-record-box', version: 1, songs: [{ name: 'old', length: 4, rows: ['+--+', ...Array(15).fill('----')] }] });
+    expect(s.notes).toEqual([{ p: 0, t: 0 }, { p: 0, t: 12 }]);
+  });
+
+  it('swing delays off-beat eighths or sixteenths without moving stored notes', () => {
+    const s = parseSteps('sw', 'C5 D5 E5 F5 G5 A5 B5 C6');
+    s.swing = { unit: 8, amount: 2 };
+    expect(soundingNotes(s).map((n) => n.t)).toEqual([0, 4, 10, 12, 16, 20, 26, 28]);
+    s.swing = { unit: 16, amount: 1 };
+    expect(soundingNotes(s).map((n) => n.t)).toEqual([0, 5, 8, 13, 16, 21, 24, 29]);
+    expect(s.notes.map((n) => n.t)).toEqual([0, 4, 8, 12, 16, 20, 24, 28]);
+    const back = fromLibraryFile(JSON.parse(JSON.stringify(toLibraryFile([s]))))[0];
+    expect(back.swing).toEqual({ unit: 16, amount: 1 });
+    // Pins follow the swung timing.
+    const pins = pinsForSide(VINTAGE, { song: s, repeats: 1 });
+    expect(pins.map((p) => p.tick)).toEqual([0, 5, 8, 13, 16, 21, 24, 29]);
+    // .fpr has whole steps only, so swung notes round to the nearest step.
+    expect(fromFpr(toFpr(s)).notes.map((n) => n.t)).toEqual([0, 4, 8, 12, 16, 20, 24, 28]);
+  });
+
+  it('labels positions as bar.beat.sixteenth with fractions', () => {
+    expect(positionLabel(0)).toBe('1.1.1');
+    expect(positionLabel(4 * 16 + 4 * 4 * 2 + 4 + 2)).toBe('2.3.2 +½');
   });
 });

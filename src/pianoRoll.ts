@@ -1,5 +1,6 @@
 // Piano-roll editor drawn in SVG. Rows are comb tines (highest at top),
-// columns are steps. Ink is spent on the notes; the grid is hairlines.
+// columns are sixteenth-note steps. Notes are selectable objects that can sit
+// on quarter-steps; ink is spent on the notes, the grid is hairlines.
 //
 // Layout inside the host:
 //   overview  – the whole song at a glance, with a box for the visible part
@@ -7,8 +8,19 @@
 //   scroller  – horizontally scrolling area holding
 //     labels  – note names, sticky on the left
 //     grid    – the editable steps
+//
+// Pointer gestures
+//   click empty cell        add a note there (and select it); drag on to add more
+//   click a note            select it (Shift/Ctrl/⌘-click adds or removes)
+//   drag a note             move the selection, snapping to the snap setting
+//   Shift-drag empty space  box-select
+//   double-click, right-click or Alt-click a note   delete it
+// Touch, "Tap & scroll" mode: swipes scroll; a tap adds a note or toggles its selection.
 
-import { crowdedSteps, NOTE_NAMES, STEPS_PER_BAR, STEPS_PER_BEAT, type Song } from './songs';
+import {
+  crowdedTimes, NOTE_COUNT, NOTE_NAMES, songTicks, soundTick, STEPS_PER_BAR, STEPS_PER_BEAT,
+  TICKS_PER_STEP, type Note, type Song,
+} from './songs';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}) => {
@@ -18,23 +30,33 @@ const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
 };
 
 /**
- * 'paint': press and drag paints pins (mouse default).
- * 'tap':   drag scrolls the page and the roll; a tap toggles one pin (touch default).
+ * 'paint': press and drag adds or moves notes (mouse default).
+ * 'tap':   drag scrolls the page and the roll; a tap adds a note or toggles its selection (touch default).
  */
 export type RollMode = 'paint' | 'tap';
 
 export interface PianoRollOptions {
+  /** Notes changed (after a gesture or command). */
   onChange(song: Song): void;
-  /** Called once at the start of each click or drag, before anything changes. */
+  /** Called once before anything changes, so the change can be undone. */
   onBegin(): void;
   onNote(note: number): void;
+  onSelect(selected: Note[]): void;
 }
 
 const coarse = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
 const TAP_SLOP = 10; // px a finger may move and still count as a tap
+const DRAG_SLOP = 3; // px before a press on a note becomes a move
+
+type Drag =
+  | { kind: 'paint'; id: number; last: string }
+  | { kind: 'move'; id: number; x: number; y: number; orig: Map<Note, Note>; dt: number; dp: number; began: boolean; clicked: Note; additive: boolean }
+  | { kind: 'marquee'; id: number; x: number; y: number; rect: SVGRectElement; base: Set<Note> }
+  | { kind: 'tap'; id: number; x: number; y: number; cell: [number, number]; hit: Note | null };
 
 export class PianoRoll {
   private song: Song | null = null;
+  private selection = new Set<Note>();
   private overview: SVGSVGElement;
   private overviewBox: SVGRectElement = el('rect');
   private overviewHead: SVGLineElement = el('line');
@@ -48,10 +70,10 @@ export class PianoRoll {
   private cellW = 20;
   private axisH = 18;
   private overviewRowH = 3;
-  private painting: boolean | null = null;
-  private lastCell = '';
-  private tap: { id: number; x: number; y: number; cell: [number, number] } | null = null;
+  private drag: Drag | null = null;
   mode: RollMode = coarse() ? 'tap' : 'paint';
+  /** Ticks that a dragged note snaps to: 4 = a step, 2 = ½, 1 = ¼. */
+  snap = TICKS_PER_STEP;
 
   constructor(private host: HTMLElement, private opts: PianoRollOptions) {
     this.overview = el('svg', { class: 'roll-overview', 'aria-label': 'Whole song overview' });
@@ -68,8 +90,9 @@ export class PianoRoll {
     this.svg.addEventListener('pointerdown', (e) => this.down(e));
     this.svg.addEventListener('pointermove', (e) => this.move(e));
     this.svg.addEventListener('pointerup', (e) => this.up(e));
-    this.svg.addEventListener('pointercancel', () => (this.tap = null));
-    window.addEventListener('pointerup', () => (this.painting = null));
+    this.svg.addEventListener('pointercancel', () => this.cancel());
+    this.svg.addEventListener('dblclick', (e) => this.doubleClick(e));
+    this.svg.addEventListener('contextmenu', (e) => e.preventDefault());
     this.scroller.addEventListener('scroll', () => this.updateOverviewBox(), { passive: true });
     this.overview.addEventListener('pointerdown', (e) => this.overviewDrag(e));
     this.overview.addEventListener('pointermove', (e) => e.buttons && this.overviewDrag(e));
@@ -77,9 +100,15 @@ export class PianoRoll {
     this.applyMode();
   }
 
+  // ---------------------------------------------------------------- public API
+
   setSong(song: Song | null): void {
+    if (song !== this.song) this.selection.clear();
     this.song = song;
+    // Drop selected notes that no longer exist (after undo, text edits…).
+    if (song) for (const n of this.selection) if (!song.notes.includes(n)) this.selection.delete(n);
     this.render();
+    this.emitSelect();
   }
 
   setMode(mode: RollMode): void {
@@ -87,23 +116,69 @@ export class PianoRoll {
     this.applyMode();
   }
 
-  private applyMode(): void {
-    this.svg.classList.toggle('mode-tap', this.mode === 'tap');
-    this.svg.classList.toggle('mode-paint', this.mode === 'paint');
+  selected(): Note[] {
+    return this.song ? this.song.notes.filter((n) => this.selection.has(n)) : [];
   }
 
-  /** Fractional step for the playhead, or −1 to hide it. Keeps it in view. */
-  setPlayhead(step: number): void {
-    if (!this.song || step < 0) {
+  selectAll(): void {
+    if (!this.song) return;
+    this.selection = new Set(this.song.notes);
+    this.drawNotes();
+    this.emitSelect();
+  }
+
+  clearSelection(): void {
+    this.selection.clear();
+    this.drawNotes();
+    this.emitSelect();
+  }
+
+  /** Move the selection by `dt` ticks and `dp` tines. Returns false if it would leave the comb. */
+  moveSelection(dt: number, dp: number): boolean {
+    const sel = this.selected();
+    if (!this.song || !sel.length || (!dt && !dp)) return false;
+    if (sel.some((n) => n.p + dp < 0 || n.p + dp >= NOTE_COUNT)) return false;
+    this.opts.onBegin();
+    const total = songTicks(this.song);
+    for (const n of sel) {
+      n.t = (((n.t + dt) % total) + total) % total;
+      n.p += dp;
+    }
+    if (dp && sel.length === 1) this.opts.onNote(sel[0].p);
+    this.settle();
+    return true;
+  }
+
+  /** Put selected notes back on the nearest whole step. */
+  snapSelection(): void {
+    const sel = this.selected().filter((n) => n.t % TICKS_PER_STEP !== 0);
+    if (!this.song || !sel.length) return;
+    this.opts.onBegin();
+    const total = songTicks(this.song);
+    for (const n of sel) n.t = (Math.round(n.t / TICKS_PER_STEP) * TICKS_PER_STEP) % total;
+    this.settle();
+  }
+
+  deleteSelection(): void {
+    if (!this.song || !this.selection.size) return;
+    this.opts.onBegin();
+    this.song.notes = this.song.notes.filter((n) => !this.selection.has(n));
+    this.selection.clear();
+    this.settle();
+  }
+
+  /** Fractional tick for the playhead, or −1 to hide it. Keeps it in view. */
+  setPlayhead(tick: number): void {
+    if (!this.song || tick < 0) {
       this.playhead.setAttribute('visibility', 'hidden');
       this.overviewHead.setAttribute('visibility', 'hidden');
       return;
     }
-    const x = step * this.cellW;
+    const x = (tick / TICKS_PER_STEP) * this.cellW;
     this.playhead.setAttribute('x1', String(x));
     this.playhead.setAttribute('x2', String(x));
     this.playhead.setAttribute('visibility', 'visible');
-    const ox = (step / this.song.length) * this.overviewWidth();
+    const ox = (tick / songTicks(this.song)) * this.overviewWidth();
     this.overviewHead.setAttribute('x1', String(ox));
     this.overviewHead.setAttribute('x2', String(ox));
     this.overviewHead.setAttribute('visibility', 'visible');
@@ -113,6 +188,13 @@ export class PianoRoll {
     if (sc.scrollWidth > sc.clientWidth && (x < sc.scrollLeft || x > sc.scrollLeft + view - this.cellW)) {
       sc.scrollLeft = Math.max(0, x - this.cellW);
     }
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  private applyMode(): void {
+    this.svg.classList.toggle('mode-tap', this.mode === 'tap');
+    this.svg.classList.toggle('mode-paint', this.mode === 'paint');
   }
 
   render(): void {
@@ -186,6 +268,46 @@ export class PianoRoll {
     this.drawNotes();
   }
 
+  /** Left edge (px) of a note as it sounds, i.e. after swing. */
+  private noteX(n: Note): number {
+    return (soundTick(this.song!, n.t) / TICKS_PER_STEP) * this.cellW;
+  }
+
+  private drawNotes(): void {
+    const s = this.song!;
+    this.notesLayer.replaceChildren();
+    const rows = NOTE_NAMES.length;
+    const pad = Math.min(2, this.cellW * 0.12);
+    // Chords the player probably cannot sound are drawn in the accent colour,
+    // with a short bar under them on the step axis.
+    const crowded = new Set(crowdedTimes(s).map((c) => c.t));
+    for (const t of crowded) {
+      const x = (t / TICKS_PER_STEP) * this.cellW;
+      this.notesLayer.append(
+        el('line', { class: 'crowd', x1: x + pad, x2: x + this.cellW - pad, y1: rows * this.rowH + 2, y2: rows * this.rowH + 2 }),
+      );
+    }
+    for (const n of s.notes) {
+      const sounding = soundTick(s, n.t);
+      const cls = [
+        crowded.has(sounding) ? 'crowd' : '',
+        this.selection.has(n) ? 'sel' : '',
+        sounding % TICKS_PER_STEP ? 'off' : '',
+      ].join(' ').trim();
+      this.notesLayer.append(
+        el('rect', {
+          x: this.noteX(n) + pad,
+          y: (rows - 1 - n.p) * this.rowH + 3,
+          width: this.cellW - 2 * pad,
+          height: this.rowH - 6,
+          rx: 2,
+          class: cls,
+        }),
+      );
+    }
+    this.drawOverview();
+  }
+
   private overviewWidth(): number {
     return Math.max(100, this.host.clientWidth - 2);
   }
@@ -203,17 +325,18 @@ export class PianoRoll {
     this.overview.setAttribute('width', String(W));
     this.overview.setAttribute('height', String(H + 2));
     this.overview.setAttribute('viewBox', `0 -1 ${W} ${H + 2}`);
+    const total = songTicks(s);
     const sw = W / s.length;
-    const crowded = new Set(crowdedSteps(s).map((c) => c.step));
+    const crowded = new Set(crowdedTimes(s).map((c) => c.t));
     const g = el('g', { class: 'ov-notes' });
-    for (let n = 0; n < rows; n++)
-      for (let c = 0; c < s.length; c++)
-        if (s.grid[n][c])
-          g.append(el('rect', {
-            x: c * sw, y: (rows - 1 - n) * this.overviewRowH,
-            width: Math.max(1, sw - 0.5), height: this.overviewRowH - 0.6,
-            class: crowded.has(c) ? 'crowd' : '',
-          }));
+    for (const n of s.notes) {
+      const t = soundTick(s, n.t);
+      g.append(el('rect', {
+        x: (t / total) * W, y: (rows - 1 - n.p) * this.overviewRowH,
+        width: Math.max(1, sw - 0.5), height: this.overviewRowH - 0.6,
+        class: [crowded.has(t) ? 'crowd' : '', this.selection.has(n) ? 'sel' : ''].join(' ').trim(),
+      }));
+    }
     this.overview.append(el('line', { class: 'ov-base', x1: 0, x2: W, y1: H, y2: H }), g);
     this.overviewBox = el('rect', { class: 'ov-view', y: -0.5, height: H + 1 });
     this.overviewHead = el('line', { class: 'ov-head', y1: -1, y2: H + 1, visibility: 'hidden' });
@@ -244,99 +367,255 @@ export class PianoRoll {
     this.scroller.scrollLeft = frac * s.length * this.cellW - view / 2;
   }
 
-  private drawNotes(): void {
-    const s = this.song!;
-    this.notesLayer.replaceChildren();
-    const rows = NOTE_NAMES.length;
-    const pad = Math.min(2, this.cellW * 0.12);
-    // Chords the player probably cannot sound are drawn in the accent colour,
-    // with a short bar under the column on the step axis.
-    const crowded = new Set(crowdedSteps(s).map((c) => c.step));
-    for (const c of crowded) {
-      this.notesLayer.append(
-        el('line', {
-          class: 'crowd',
-          x1: c * this.cellW + pad, x2: (c + 1) * this.cellW - pad,
-          y1: rows * this.rowH + 2, y2: rows * this.rowH + 2,
-        }),
-      );
-    }
-    for (let n = 0; n < rows; n++) {
-      for (let c = 0; c < s.length; c++) {
-        if (!s.grid[n][c]) continue;
-        this.notesLayer.append(
-          el('rect', {
-            x: c * this.cellW + pad,
-            y: (rows - 1 - n) * this.rowH + 3,
-            width: this.cellW - 2 * pad,
-            height: this.rowH - 6,
-            rx: 2,
-            class: crowded.has(c) ? 'crowd' : '',
-          }),
-        );
-      }
-    }
-    this.drawOverview();
+  // ---------------------------------------------------------------- editing helpers
+
+  private emitSelect(): void {
+    this.opts.onSelect(this.selected());
   }
 
-  private cellAt(e: PointerEvent): [number, number] | null {
+  /**
+   * After notes moved: a moved note replaces any other note it landed on,
+   * notes are re-sorted, and listeners are told.
+   */
+  private settle(): void {
+    const s = this.song!;
+    const taken = new Map<string, Note>();
+    // Selected (moved) notes claim their spots first.
+    for (const n of [...s.notes].sort((a, b) => Number(this.selection.has(b)) - Number(this.selection.has(a)))) {
+      const key = `${n.p}:${n.t}`;
+      if (!taken.has(key)) taken.set(key, n);
+    }
+    s.notes = s.notes.filter((n) => taken.get(`${n.p}:${n.t}`) === n).sort((a, b) => a.t - b.t || a.p - b.p);
+    for (const n of this.selection) if (!s.notes.includes(n)) this.selection.delete(n);
+    this.drawNotes();
+    this.opts.onChange(s);
+    this.emitSelect();
+  }
+
+  private local(e: PointerEvent | MouseEvent): { x: number; y: number } {
+    const rect = this.svg.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  /** [pitch, step] of the grid cell under the pointer. */
+  private cellAt(e: PointerEvent | MouseEvent): [number, number] | null {
     const s = this.song;
     if (!s) return null;
-    const rect = this.svg.getBoundingClientRect();
-    const c = Math.floor((e.clientX - rect.left) / this.cellW);
-    const r = Math.floor((e.clientY - rect.top) / this.rowH);
+    const { x, y } = this.local(e);
+    const c = Math.floor(x / this.cellW);
+    const r = Math.floor(y / this.rowH);
     const rows = NOTE_NAMES.length;
     if (c < 0 || c >= s.length || r < 0 || r >= rows) return null;
     return [rows - 1 - r, c];
   }
 
+  /** The note drawn under the pointer, if any. */
+  private noteAt(e: PointerEvent | MouseEvent): Note | null {
+    const s = this.song;
+    if (!s) return null;
+    const { x, y } = this.local(e);
+    const p = NOTE_NAMES.length - 1 - Math.floor(y / this.rowH);
+    let best: Note | null = null;
+    for (const n of s.notes) {
+      if (n.p !== p) continue;
+      const nx = this.noteX(n);
+      if (x >= nx && x < nx + this.cellW) best = n; // later notes are drawn on top
+    }
+    return best;
+  }
+
+  /** Add a note on the grid at a cell, unless one already sounds in that cell. */
+  private addAt(p: number, step: number): Note | null {
+    const s = this.song!;
+    const t = step * TICKS_PER_STEP;
+    const exists = s.notes.some((n) => n.p === p && Math.floor(soundTick(s, n.t) / TICKS_PER_STEP) === step);
+    if (exists) return null;
+    const note = { p, t };
+    s.notes.push(note);
+    s.notes.sort((a, b) => a.t - b.t || a.p - b.p);
+    this.opts.onNote(p);
+    return note;
+  }
+
+  private remove(n: Note): void {
+    this.opts.onBegin();
+    this.song!.notes = this.song!.notes.filter((x) => x !== n);
+    this.selection.delete(n);
+    this.settle();
+  }
+
+  // ---------------------------------------------------------------- pointer handling
+
   private down(e: PointerEvent): void {
+    const s = this.song;
     const cell = this.cellAt(e);
-    if (!cell || !this.song) return;
+    if (!s || !cell) return;
+    const hit = this.noteAt(e);
+
     // Touch in tap mode: let the browser scroll; decide on pointerup.
     if (this.mode === 'tap' && e.pointerType !== 'mouse') {
-      this.tap = { id: e.pointerId, x: e.clientX, y: e.clientY, cell };
+      const { clientX: x, clientY: y } = e;
+      this.drag = { kind: 'tap', id: e.pointerId, x, y, cell, hit };
       return;
     }
     e.preventDefault();
     try { this.svg.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
-    const [n, c] = cell;
+
+    if (hit && (e.button === 2 || e.altKey)) {
+      this.remove(hit);
+      return;
+    }
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (hit) {
+      if (additive) {
+        if (this.selection.has(hit)) this.selection.delete(hit);
+        else this.selection.add(hit);
+      } else if (!this.selection.has(hit)) {
+        this.selection = new Set([hit]);
+      }
+      this.opts.onNote(hit.p);
+      this.drawNotes();
+      this.emitSelect();
+      if (!this.selection.has(hit)) return;
+      const orig = new Map<Note, Note>();
+      for (const n of this.selection) orig.set(n, { ...n });
+      this.drag = { kind: 'move', id: e.pointerId, x: e.clientX, y: e.clientY, orig, dt: 0, dp: 0, began: false, clicked: hit, additive };
+      return;
+    }
+    if (e.shiftKey) {
+      const { x, y } = this.local(e);
+      const rect = el('rect', { class: 'marquee', x, y, width: 0, height: 0 });
+      this.svg.append(rect);
+      this.drag = { kind: 'marquee', id: e.pointerId, x, y, rect, base: new Set(e.ctrlKey || e.metaKey ? this.selection : []) };
+      return;
+    }
+    // Empty cell: add a note, select it, and keep adding while dragging.
     this.opts.onBegin();
-    this.painting = e.shiftKey || e.button === 2 ? false : !this.song.grid[n][c];
-    this.lastCell = '';
-    this.paint(n, c);
+    const note = this.addAt(cell[0], cell[1]);
+    this.selection = new Set(note ? [note] : []);
+    this.drag = { kind: 'paint', id: e.pointerId, last: `${cell[0]}:${cell[1]}` };
+    this.drawNotes();
+    this.opts.onChange(s);
+    this.emitSelect();
   }
 
   private move(e: PointerEvent): void {
-    if (this.tap && e.pointerId === this.tap.id) {
-      if (Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) > TAP_SLOP) this.tap = null;
-      return;
+    const d = this.drag;
+    if (!d || d.id !== e.pointerId || !this.song) return;
+    switch (d.kind) {
+      case 'tap':
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP) this.drag = null;
+        return;
+      case 'paint': {
+        const cell = this.cellAt(e);
+        if (!cell) return;
+        const key = `${cell[0]}:${cell[1]}`;
+        if (key === d.last) return;
+        d.last = key;
+        if (this.addAt(cell[0], cell[1])) {
+          this.drawNotes();
+          this.opts.onChange(this.song);
+        }
+        return;
+      }
+      case 'marquee': {
+        const { x, y } = this.local(e);
+        const x0 = Math.min(x, d.x), x1 = Math.max(x, d.x), y0 = Math.min(y, d.y), y1 = Math.max(y, d.y);
+        d.rect.setAttribute('x', String(x0));
+        d.rect.setAttribute('y', String(y0));
+        d.rect.setAttribute('width', String(x1 - x0));
+        d.rect.setAttribute('height', String(y1 - y0));
+        const rows = NOTE_NAMES.length;
+        const next = new Set(d.base);
+        for (const n of this.song.notes) {
+          const nx = this.noteX(n), ny = (rows - 1 - n.p) * this.rowH;
+          if (nx < x1 && nx + this.cellW > x0 && ny < y1 && ny + this.rowH > y0) next.add(n);
+        }
+        this.selection = next;
+        this.drawNotes();
+        d.rect.remove();
+        this.svg.append(d.rect);
+        this.emitSelect();
+        return;
+      }
+      case 'move': {
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (!d.began && Math.hypot(dx, dy) < DRAG_SLOP) return;
+        const total = songTicks(this.song);
+        let dt = Math.round(((dx / this.cellW) * TICKS_PER_STEP) / this.snap) * this.snap;
+        let dp = -Math.round(dy / this.rowH);
+        // Keep every moved note on the comb.
+        const ps = [...d.orig.values()].map((n) => n.p);
+        dp = Math.max(-Math.min(...ps), Math.min(NOTE_COUNT - 1 - Math.max(...ps), dp));
+        dt = ((dt % total) + total) % total;
+        if (dt === d.dt && dp === d.dp) return;
+        if (!d.began) {
+          this.opts.onBegin();
+          d.began = true;
+        }
+        const pitchChanged = dp !== d.dp;
+        d.dt = dt;
+        d.dp = dp;
+        for (const [n, o] of d.orig) {
+          n.t = (o.t + dt) % total;
+          n.p = o.p + dp;
+        }
+        if (pitchChanged) this.opts.onNote(d.clicked.p);
+        this.drawNotes();
+        return;
+      }
     }
-    if (this.painting === null) return;
-    const cell = this.cellAt(e);
-    if (cell) this.paint(cell[0], cell[1]);
   }
 
   private up(e: PointerEvent): void {
-    const t = this.tap;
-    this.tap = null;
-    if (!t || t.id !== e.pointerId || !this.song) return;
-    const [n, c] = t.cell;
-    this.opts.onBegin();
-    this.painting = !this.song.grid[n][c];
-    this.lastCell = '';
-    this.paint(n, c);
-    this.painting = null;
+    const d = this.drag;
+    if (!d || d.id !== e.pointerId || !this.song) return;
+    this.drag = null;
+    switch (d.kind) {
+      case 'tap': {
+        if (d.hit) {
+          if (this.selection.has(d.hit)) this.selection.delete(d.hit);
+          else this.selection.add(d.hit);
+          this.opts.onNote(d.hit.p);
+          this.drawNotes();
+          this.emitSelect();
+        } else {
+          this.opts.onBegin();
+          const note = this.addAt(d.cell[0], d.cell[1]);
+          this.selection = new Set(note ? [note] : []);
+          this.drawNotes();
+          this.opts.onChange(this.song);
+          this.emitSelect();
+        }
+        return;
+      }
+      case 'marquee':
+        d.rect.remove();
+        return;
+      case 'move':
+        if (d.began) this.settle();
+        else if (!d.additive) {
+          // A plain click on a note of a larger selection selects just that note.
+          this.selection = new Set([d.clicked]);
+          this.drawNotes();
+          this.emitSelect();
+        }
+        return;
+      case 'paint':
+        return;
+    }
   }
 
-  private paint(n: number, c: number): void {
-    const key = `${n}:${c}`;
-    if (key === this.lastCell || !this.song) return;
-    this.lastCell = key;
-    if (this.song.grid[n][c] === this.painting) return;
-    this.song.grid[n][c] = this.painting!;
-    if (this.painting) this.opts.onNote(n);
-    this.drawNotes();
-    this.opts.onChange(this.song);
+  private cancel(): void {
+    const d = this.drag;
+    this.drag = null;
+    if (d?.kind === 'marquee') d.rect.remove();
+    if (d?.kind === 'move' && d.began) this.settle();
+  }
+
+  private doubleClick(e: MouseEvent): void {
+    if (this.mode === 'tap' && coarse()) return;
+    const hit = this.noteAt(e);
+    if (hit) this.remove(hit);
   }
 }
