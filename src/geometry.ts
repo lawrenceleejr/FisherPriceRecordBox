@@ -2,6 +2,7 @@
 
 import Module from 'manifold-3d';
 import type { CrossSection as CS, Manifold as M, ManifoldToplevel } from 'manifold-3d';
+import { labelRaise } from './label';
 import type { Profile } from './profiles';
 import { partsFor, pinsForSide, type PartSpec, type RecordSpec, type SideSpec } from './record';
 
@@ -96,6 +97,24 @@ function buildPart(mf: ManifoldToplevel, spec: RecordSpec, part: PartSpec): M {
         .translate([0, 0, -EPS]),
     );
   if (cuts.length) body = body.subtract(Manifold.union(cuts));
+
+  // Raised lettering on the centre label, standing on the recess floor.
+  const raise = labelRaise(p);
+  if (raise > 0.15) {
+    const keepOut = (cs: CS) =>
+      cs
+        .intersect(CrossSection.circle(p.recessD / 2 - 0.4, seg))
+        .subtract(CrossSection.union(holes.map((h) => h.offset(0.5, 'Round'))));
+    const adds: M[] = [];
+    if (part.recessTop && part.top?.label?.length)
+      adds.push(keepOut(new CrossSection(part.top.label, 'NonZero')).extrude(raise + EPS).translate([0, 0, t - p.recessDepth - EPS]));
+    if (part.recessBottom && part.bottom?.label?.length) {
+      // Read after flipping about X, so mirror y.
+      const mirrored = part.bottom.label.map((ct) => ct.map(([x, y]) => [x, -y] as [number, number]));
+      adds.push(keepOut(new CrossSection(mirrored, 'NonZero')).extrude(raise + EPS).translate([0, 0, p.recessDepth - raise]));
+    }
+    if (adds.length) body = Manifold.union([body, ...adds]);
+  }
   return body;
 }
 

@@ -158,6 +158,7 @@ svg.record .hole { fill: none; stroke: var(--muted); stroke-width: 0.3; }
 svg.record .pins line { stroke: var(--pin); stroke-linecap: butt; }
 svg.record .start { stroke: var(--accent); stroke-width: 0.5; }
 svg.record .arm { stroke: var(--accent); stroke-width: 0.45; }
+svg.record .label { fill: var(--muted); }
 svg.record .title { font-size: 3.6px; fill: var(--muted); font-style: italic; }
 .stats { font-size: 0.85rem; color: var(--muted); margin: 0.3rem 0 0; max-width: 34rem; }
 

@@ -1,6 +1,7 @@
 // Turns songs into pin positions on a record, independent of any 3D library.
 
 import type { Profile } from './profiles';
+import type { Contour } from './label';
 import { soundingNotes, songTicks, TICKS_PER_STEP, type Song } from './songs';
 
 export type Layout = 'one-piece' | 'halves' | 'single';
@@ -31,6 +32,8 @@ export interface SideSpec {
   song: Song | null;
   /** How many times the pattern repeats in one revolution. */
   repeats: number;
+  /** Raised centre-label lettering for this face (mm, face-up coordinates). */
+  label?: Contour[];
 }
 
 export interface Pin {

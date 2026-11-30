@@ -1,4 +1,7 @@
 import './style.css';
+import fontUrl from '@fontsource/nunito/files/nunito-latin-900-normal.woff?url';
+import { parse as parseFont, type Font } from 'opentype.js';
+import { labelRaise, layoutLabel, type LabelLayout } from './label';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { pluck, playLoop, unlockAudio, type Playback } from './audio';
 import { buildRecord, type MeshData } from './geometry';
@@ -28,6 +31,8 @@ interface State {
   layout: Layout;
   bottomRecess: boolean;
   reverse: boolean;
+  /** Raised song titles on the centre labels. */
+  labels: boolean;
 }
 
 const STORE_KEY = 'fp-record-box/v2';
@@ -50,6 +55,7 @@ function defaultState(): State {
     layout: 'halves',
     bottomRecess: false,
     reverse: false,
+    labels: true,
   };
 }
 
@@ -120,9 +126,34 @@ function save(): void {
 const songById = (id: string | null) => state.songs.find((s) => s.id === id) ?? null;
 const editing = () => songById(state.editingId)!;
 const profile = (): Profile => applyOverrides(profileById(state.profileId), state.overrides);
+// Centre-label lettering, laid out once the font has loaded (cached per title and label size).
+let labelFont: Font | null = null;
+const labelCache = new Map<string, LabelLayout>();
+function labelFor(i: number): LabelLayout | null {
+  if (!labelFont || !state.labels) return null;
+  const p = profile();
+  const name = songById(state.sides[i].songId)?.name ?? '';
+  const key = JSON.stringify([name, i, p.centerHoleD, p.driveHoleD, p.driveHoleOffset, p.recessD]);
+  let layout = labelCache.get(key);
+  if (!layout) {
+    layout = layoutLabel(labelFont, name, i ? 'B' : 'A', p);
+    labelCache.set(key, layout);
+  }
+  return layout;
+}
+fetch(fontUrl)
+  .then((r) => r.arrayBuffer())
+  .then((buf) => {
+    labelFont = parseFont(buf);
+    invalidate();
+    renderRecord();
+  })
+  .catch(() => { /* labels are optional: records still build without them */ });
+
 const sideSpec = (i: number): SideSpec => ({
   song: songById(state.sides[i].songId),
   repeats: state.sides[i].repeats,
+  label: labelFor(i)?.contours,
 });
 
 function recordSpec(): RecordSpec {
@@ -730,6 +761,7 @@ function renderPrintOptions(): void {
   br.disabled = state.layout === 'halves';
   br.parentElement!.classList.toggle('disabled', br.disabled);
   $<HTMLInputElement>('#reverse').checked = state.reverse;
+  $<HTMLInputElement>('#labels').checked = state.labels;
   renderDims();
 }
 
@@ -737,6 +769,12 @@ $<HTMLInputElement>('#bottom-recess').onchange = (e) => {
   state.bottomRecess = (e.target as HTMLInputElement).checked;
   invalidate();
   renderWarnings();
+  save();
+};
+$<HTMLInputElement>('#labels').onchange = (e) => {
+  state.labels = (e.target as HTMLInputElement).checked;
+  invalidate();
+  renderRecord();
   save();
 };
 $<HTMLInputElement>('#reverse').onchange = (e) => {
@@ -823,6 +861,18 @@ function renderWarnings(): void {
       items.push(['warn', `Side ${i ? 'B' : 'A'}: more than ${MAX_SIMULTANEOUS} notes at once at ${crowd}. The player seems to sound only ${MAX_SIMULTANEOUS} together; nudge one note over a step.`]);
     if (st && st.pins === 0) items.push(['info', `Side ${i ? 'B' : 'A'} has no pins and will be silent.`]);
   });
+  if (state.labels) {
+    [0, 1].forEach((i) => {
+      if (state.layout === 'single' && i === 1) return;
+      const l = labelFor(i);
+      if (l?.shortened)
+        items.push(['info', `Side ${i ? 'B' : 'A'}'s title is too long for the label, so it is printed as “${l.text}”. Rename the song for a shorter label.`]);
+    });
+    if (labelRaise(p) <= 0.15)
+      items.push(['info', 'The label recess is too shallow for raised lettering, so the titles are left off.']);
+    else if (state.layout === 'one-piece' && !state.bottomRecess && songById(state.sides[1].songId))
+      items.push(['info', 'Side B has no title: its label faces the bed. Tick “Recess the centre label on the back too” to add one (it then needs supports).']);
+  }
   if (state.layout === 'one-piece' && state.bottomRecess)
     items.push(['info', `The back recess is a ${fmt(p.recessD, 0)} mm overhang when printed: enable supports for that area.`]);
   const ul = $('#warnings');

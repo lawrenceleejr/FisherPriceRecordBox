@@ -1,6 +1,7 @@
 // Top-down drawing of a record face at true proportion: grooves as pale bands,
 // pins as dark radial ticks, exactly as they are moulded on the real disc.
 
+import { contoursToPath } from './label';
 import type { Profile } from './profiles';
 import { pinsForSide, type SideSpec } from './record';
 
@@ -51,6 +52,9 @@ export class RecordView {
     }
     g.append(pins);
 
+    // Centre-label lettering, the exact outlines that will print.
+    if (side.label?.length) g.append(el('path', { d: contoursToPath(side.label), class: 'label', 'fill-rule': 'nonzero' }));
+
     // Start of the loop: a short tick outside the rim at angle 0.
     g.append(el('line', { x1: R + 0.8, x2: R + 3.5, y1: 0, y2: 0, class: 'start' }));
 
@@ -58,9 +62,11 @@ export class RecordView {
     g.append(this.arm);
     this.svg.append(g);
 
-    const label = el('text', { x: 0, y: 13, 'text-anchor': 'middle', class: 'title' });
-    label.textContent = title;
-    this.svg.append(label);
+    if (!side.label?.length && title) {
+      const label = el('text', { x: 0, y: 13, 'text-anchor': 'middle', class: 'title' });
+      label.textContent = title;
+      this.svg.append(label);
+    }
   }
 
   /**

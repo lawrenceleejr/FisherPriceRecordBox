@@ -275,3 +275,54 @@ describe('MIDI', async () => {
     expect(() => midiToSong(smf(96, [[0x00, 0xff, 0x2f, 0x00]]), 'x', comb)).toThrow(/no notes/);
   });
 });
+
+describe('centre labels', async () => {
+  const fs = await import('node:fs');
+  const { parse } = await import('opentype.js');
+  const { layoutLabel, labelRaise, TITLE_CAP_MIN } = await import('../src/label');
+  const buf = fs.readFileSync('node_modules/@fontsource/nunito/files/nunito-latin-900-normal.woff');
+  const font = parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  const pts = (l: { contours: [number, number][][] }) => l.contours.flat();
+
+  it('arches the title over the centre hole, clear of the drive holes and recess wall', () => {
+    const l = layoutLabel(font, 'Twinkle Twinkle', 'A', VINTAGE);
+    expect(l.text).toBe('TWINKLE TWINKLE');
+    expect(l.shortened).toBe(false);
+    const holes = [0, 1, 2, 3].map((k) => [VINTAGE.driveHoleOffset * Math.cos(Math.PI / 2 * k + Math.PI / 2), VINTAGE.driveHoleOffset * Math.sin(Math.PI / 2 * k + Math.PI / 2)]);
+    for (const [x, y] of pts(l)) {
+      const r = Math.hypot(x, y);
+      expect(r).toBeLessThan(VINTAGE.recessD / 2 - 0.5);
+      expect(r).toBeGreaterThan(VINTAGE.centerHoleD / 2 + 0.5);
+      for (const [hx, hy] of holes) expect(Math.hypot(x - hx, y - hy)).toBeGreaterThan(VINTAGE.driveHoleD / 2 + 0.3);
+    }
+    // Title above the hole, side letter below it.
+    const title = l.contours.slice(0, -1).flat(), letter = l.contours.slice(-1).flat();
+    expect(Math.min(...title.map(([, y]) => y))).toBeGreaterThan(-12);
+    expect(Math.max(...letter.map(([, y]) => y))).toBeLessThan(-VINTAGE.centerHoleD / 2);
+  });
+
+  it('shrinks long titles, then shortens them with an ellipsis', () => {
+    const mid = layoutLabel(font, 'Mary Had a Little Lamb', 'B', VINTAGE);
+    expect(mid.shortened).toBe(false);
+    expect(mid.capHeight).toBeLessThan(4.6);
+    const long = layoutLabel(font, 'The Quick Brown Fox Jumps Over The Lazy Dog Twice', 'A', VINTAGE);
+    expect(long.shortened).toBe(true);
+    expect(long.text.endsWith('…')).toBe(true);
+    expect(long.capHeight).toBeCloseTo(TITLE_CAP_MIN, 5);
+  });
+
+  it('prints raised lettering that stays below the record surface', async () => {
+    const label = layoutLabel(font, 'Ode to Joy', 'A', VINTAGE).contours;
+    const blank = (await buildRecord(spec({ layout: 'single', sides: [{ song: songs[2], repeats: 1 }, { song: null, repeats: 1 }] })))[0];
+    const [m] = await buildRecord(spec({ layout: 'single', sides: [{ song: songs[2], repeats: 1, label }, { song: null, repeats: 1 }] }));
+    expect(m.genus).toBe(5);
+    expect(m.volume).toBeGreaterThan(blank.volume + 5);
+    expect(m.bbox.max[2]).toBeCloseTo(VINTAGE.thickness, 3);
+    // Lettering tops sit at the label floor plus the raise.
+    const top = VINTAGE.thickness - VINTAGE.recessDepth + labelRaise(VINTAGE);
+    const p = m.positions;
+    let found = false;
+    for (let i = 2; i < p.length; i += 3) if (Math.abs(p[i] - top) < 1e-3 && Math.hypot(p[i - 2], p[i - 1]) < VINTAGE.recessD / 2) found = true;
+    expect(found).toBe(true);
+  });
+});
