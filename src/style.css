@@ -246,7 +246,6 @@ body.phone .toolbar .sep, body.phone #export-menu { display: none; }
 body.phone #song-menu > summary { padding: 0.25rem 0.9rem; font-size: 1.1rem !important; line-height: 1.2; }
 body.phone #song-menu .menu-items { right: 0; min-width: 15rem; }
 body.phone .menu-items button { padding: 0.6rem 0.6rem; }
-body.phone .zoom { display: none; }
 
 .dock {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
