@@ -56,10 +56,11 @@
             </div>
           </details>
         </div>
-        <div class="roll-mode" role="radiogroup" aria-label="Touch mode">
-          <span>Touch:</span>
-          <label><input type="radio" name="roll-mode" value="tap" /> Tap &amp; scroll</label>
-          <label><input type="radio" name="roll-mode" value="paint" /> Paint</label>
+        <div class="roll-mode" role="radiogroup" aria-label="Piano roll tool">
+          <span>Tool:</span>
+          <label class="touch-only" title="Swipe to scroll; tap to add a pin or select it"><input type="radio" name="roll-mode" value="tap" /> Scroll</label>
+          <label title="Add pins by clicking or dragging over empty cells (B)"><input type="radio" name="roll-mode" value="paint" /> Draw</label>
+          <label title="Drag over empty space to select pins with a box (V)"><input type="radio" name="roll-mode" value="select" /> Select</label>
         </div>
         <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="Selected pins">
           <span id="sel-info" class="sel-info">No pins selected</span>

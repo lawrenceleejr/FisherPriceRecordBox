@@ -9,13 +9,15 @@
 //     labels  – note names, sticky on the left
 //     grid    – the editable steps
 //
-// Pointer gestures
-//   click empty cell        add a note there (and select it); drag on to add more
+// Pointer gestures (all tools)
 //   click a note            select it (Shift/Ctrl/⌘-click adds or removes)
 //   drag a note             move the selection, snapping to the snap setting
-//   Shift-drag empty space  box-select
 //   double-click, right-click or Alt-click a note   delete it
-// Touch, "Tap & scroll" mode: swipes scroll; a tap adds a note or toggles its selection.
+// Draw:   click empty cell adds a note (drag on to add more); Shift-drag empty space box-selects
+// Select: drag empty space box-selects (Shift adds); click empty space deselects;
+//         double-click an empty cell adds a note
+// Scroll (touch): swipes scroll; a tap adds a note or toggles its selection
+// Dragging a box or pins near the roll's left/right edge scrolls it.
 
 import {
   crowdedTimes, inCrowd, NOTE_COUNT, NOTE_NAMES, songTicks, soundTick, STEPS_PER_BAR, STEPS_PER_BEAT,
@@ -30,10 +32,12 @@ const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
 };
 
 /**
- * 'paint': press and drag adds or moves notes (mouse default).
- * 'tap':   drag scrolls the page and the roll; a tap adds a note or toggles its selection (touch default).
+ * 'paint':  Draw. Press empty space to add notes (drag to add more); drag notes to move them (mouse default).
+ * 'select': Press empty space and drag for a selection box; drag notes to move them;
+ *           double-click or double-tap an empty cell to add a note.
+ * 'tap':    Touch only. Swipes scroll; a tap adds a note or toggles its selection (touch default).
  */
-export type RollMode = 'paint' | 'tap';
+export type RollMode = 'paint' | 'select' | 'tap';
 
 export interface PianoRollOptions {
   /** Notes changed (after a gesture or command). */
@@ -51,7 +55,7 @@ const DOUBLE_MS = 350; // two presses on one pin within this delete it
 
 type Drag =
   | { kind: 'paint'; id: number; last: string }
-  | { kind: 'move'; id: number; x: number; y: number; orig: Map<Note, Note>; dt: number; dp: number; began: boolean; clicked: Note; additive: boolean }
+  | { kind: 'move'; id: number; x: number; y: number; scroll: number; orig: Map<Note, Note>; dt: number; dp: number; began: boolean; clicked: Note; additive: boolean }
   | { kind: 'marquee'; id: number; x: number; y: number; rect: SVGRectElement; base: Set<Note> }
   | { kind: 'tap'; id: number; x: number; y: number; cell: [number, number]; hit: Note | null }
   | { kind: 'pan'; id: number; x: number; scroll: number; samples: { x: number; t: number }[] };
@@ -74,6 +78,11 @@ export class PianoRoll {
   private overviewRowH = 3;
   private drag: Drag | null = null;
   private lastPress: { note: Note; time: number } | null = null;
+  /** Last press on empty space, for double-click/double-tap to add a note in Select mode. */
+  private lastEmpty: { key: string; time: number } | null = null;
+  /** Latest pointer move while dragging, and the frame that scrolls when it nears an edge. */
+  private lastMove: PointerEvent | null = null;
+  private edgeRaf = 0;
   private glide = 0; // animation frame of a momentum scroll
   mode: RollMode = coarse() ? 'tap' : 'paint';
   /** Ticks a dragged note moves in: a step, ½, ¼ … or 1 for free dragging. */
@@ -239,6 +248,7 @@ export class PianoRoll {
   private applyMode(): void {
     this.svg.classList.toggle('mode-tap', this.mode === 'tap');
     this.svg.classList.toggle('mode-paint', this.mode === 'paint');
+    this.svg.classList.toggle('mode-select', this.mode === 'select');
   }
 
   render(): void {
@@ -531,14 +541,37 @@ export class PianoRoll {
       if (!this.selection.has(hit)) return;
       const orig = new Map<Note, Note>();
       for (const n of this.selection) orig.set(n, { ...n });
-      this.drag = { kind: 'move', id: e.pointerId, x: e.clientX, y: e.clientY, orig, dt: 0, dp: 0, began: false, clicked: hit, additive };
+      this.drag = { kind: 'move', id: e.pointerId, x: e.clientX, y: e.clientY, scroll: this.scroller.scrollLeft, orig, dt: 0, dp: 0, began: false, clicked: hit, additive };
       return;
     }
-    if (e.shiftKey) {
+    // Select mode: empty space starts a selection box (Shift/Ctrl/⌘ add to the
+    // selection); a double press on an empty cell adds a note instead.
+    // Draw mode: Shift-drag gives a box too.
+    if (this.mode === 'select') {
+      const key = `${cell[0]}:${cell[1]}`;
+      const dbl = this.lastEmpty?.key === key && now - this.lastEmpty.time < DOUBLE_MS;
+      this.lastEmpty = dbl ? null : { key, time: now };
+      if (dbl) {
+        this.opts.onBegin();
+        const note = this.addAt(cell[0], cell[1]);
+        this.selection = new Set(note ? [note] : []);
+        this.drawNotes();
+        this.opts.onChange(s);
+        this.emitSelect();
+        return;
+      }
+    }
+    if (this.mode === 'select' || e.shiftKey) {
       const { x, y } = this.local(e);
       const rect = el('rect', { class: 'marquee', x, y, width: 0, height: 0 });
       this.svg.append(rect);
-      this.drag = { kind: 'marquee', id: e.pointerId, x, y, rect, base: new Set(e.ctrlKey || e.metaKey ? this.selection : []) };
+      this.drag = { kind: 'marquee', id: e.pointerId, x, y, rect, base: new Set(additive ? this.selection : []) };
+      // A press without a drag clears the selection (unless adding to it).
+      if (!additive && this.selection.size) {
+        this.selection = new Set();
+        this.drawNotes();
+        this.emitSelect();
+      }
       return;
     }
     // Empty cell: add a note, select it, and keep adding while dragging.
@@ -588,6 +621,7 @@ export class PianoRoll {
         return;
       }
       case 'marquee': {
+        this.followEdge(e);
         const { x, y } = this.local(e);
         const x0 = Math.min(x, d.x), x1 = Math.max(x, d.x), y0 = Math.min(y, d.y), y1 = Math.max(y, d.y);
         d.rect.setAttribute('x', String(x0));
@@ -608,7 +642,9 @@ export class PianoRoll {
         return;
       }
       case 'move': {
-        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        // Count any scrolling since the press as distance moved.
+        const dx = e.clientX - d.x + (this.scroller.scrollLeft - d.scroll), dy = e.clientY - d.y;
+        if (d.began) this.followEdge(e);
         if (!d.began && Math.hypot(dx, dy) < DRAG_SLOP) return;
         const total = songTicks(this.song);
         let dt = Math.round(((dx / this.cellW) * TICKS_PER_STEP) / this.snap) * this.snap;
@@ -636,10 +672,39 @@ export class PianoRoll {
     }
   }
 
+  /**
+   * While a box or pins are dragged near the left or right edge of the roll,
+   * scroll it (faster the closer the pointer) so a drag can reach any bar.
+   */
+  private followEdge(e: PointerEvent): void {
+    this.lastMove = e;
+    if (this.edgeRaf) return;
+    this.edgeRaf = requestAnimationFrame(() => {
+      this.edgeRaf = 0;
+      const ev = this.lastMove;
+      const d = this.drag;
+      if (!ev || !d || (d.kind !== 'marquee' && d.kind !== 'move')) return;
+      const r = this.scroller.getBoundingClientRect();
+      const left = r.left + this.labelW, right = r.right, zone = 36;
+      const v = ev.clientX < left + zone ? ev.clientX - (left + zone) : ev.clientX > right - zone ? ev.clientX - (right - zone) : 0;
+      if (!v) return;
+      const before = this.scroller.scrollLeft;
+      this.scroller.scrollLeft += Math.max(-24, Math.min(24, v * 0.5));
+      if (this.scroller.scrollLeft !== before) this.move(ev); // re-run the drag; it schedules the next frame
+    });
+  }
+
+  private stopEdge(): void {
+    cancelAnimationFrame(this.edgeRaf);
+    this.edgeRaf = 0;
+    this.lastMove = null;
+  }
+
   private up(e: PointerEvent): void {
     const d = this.drag;
     if (!d || d.id !== e.pointerId || !this.song) return;
     this.drag = null;
+    this.stopEdge();
     switch (d.kind) {
       case 'tap': {
         if (d.hit) {
@@ -699,6 +764,7 @@ export class PianoRoll {
   private cancel(): void {
     const d = this.drag;
     this.drag = null;
+    this.stopEdge();
     if (d?.kind === 'marquee') d.rect.remove();
     if (d?.kind === 'move' && d.began) this.settle();
   }

@@ -206,26 +206,44 @@ const roll = new PianoRoll($('#roll-host'), {
   onSelect: (sel) => renderSelectionBar(sel),
 });
 
-// Touch mode: tap & scroll (swipe moves, tap toggles one pin) or paint (drag paints).
+// Piano-roll tools: Draw, Select, and (touch screens) Scroll.
 const MODE_KEY = 'fp-record-box/roll-mode';
 const rollHow = $('#roll-how');
+const isTouch = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
 function setRollMode(mode: RollMode): void {
+  if (mode === 'tap' && !isTouch()) mode = 'paint';
   roll.setMode(mode);
   document.querySelectorAll<HTMLInputElement>('input[name=roll-mode]').forEach((r) => (r.checked = r.value === mode));
-  const touch = window.matchMedia?.('(pointer: coarse)').matches;
-  rollHow.textContent = !touch
-    ? 'Click an empty cell to add a pin (drag to add more). Click a pin to select it, Shift-click to add to the selection, ' +
-      'Shift-drag to box-select, drag to move. Double-click or right-click a pin to delete it.'
-    : mode === 'tap'
-      ? 'Swipe to scroll. Tap an empty cell to add a pin; tap pins to select them, then use the buttons at the bottom to nudge or delete them. Drag the strip above to jump; pinch or use − / + to zoom.'
-      : 'Drag across empty cells to add pins; drag a pin to move it. Switch to Tap & scroll to move around the song.';
+  const touch = isTouch();
+  const where = touch ? 'with the buttons at the bottom' : 'with the bar above or the arrow keys';
+  rollHow.textContent =
+    mode === 'select'
+      ? (touch
+          ? 'Drag over empty space to select pins with a box; tap pins to add or remove them; double-tap an empty cell to add a pin. '
+          : 'Drag over empty space to select pins with a box (Shift adds to the selection); click empty space to deselect; double-click an empty cell to add a pin. ') +
+        `Drag selected pins to move them all, or nudge them ${where}.`
+      : mode === 'tap'
+        ? 'Swipe to scroll. Tap an empty cell to add a pin; tap pins to select them, then nudge or delete them with the buttons at the bottom. Drag the strip above to jump; pinch or use − / + to zoom.'
+        : touch
+          ? 'Drag across empty cells to add pins; drag a pin to move it. Use Select for a selection box, Scroll to move around.'
+          : 'Click an empty cell to add a pin (drag to add more). Click a pin to select it, Shift-click to add to the selection, ' +
+            'Shift-drag to box-select (or use Select, V), drag to move. Double-click or right-click a pin to delete it.';
 }
 try {
   const saved = localStorage.getItem(MODE_KEY);
-  setRollMode(saved === 'tap' || saved === 'paint' ? saved : roll.mode);
+  setRollMode(saved === 'tap' || saved === 'paint' || saved === 'select' ? saved : roll.mode);
 } catch {
   setRollMode(roll.mode);
 }
+// B: Draw, V: Select (as in many DAWs), unless typing.
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (e.ctrlKey || e.metaKey || e.altKey || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+  const mode = e.key === 'b' || e.key === 'B' ? 'paint' : e.key === 'v' || e.key === 'V' ? 'select' : null;
+  if (!mode) return;
+  setRollMode(mode);
+  try { localStorage.setItem(MODE_KEY, mode); } catch { /* ignore */ }
+});
 document.querySelectorAll<HTMLInputElement>('input[name=roll-mode]').forEach((r) => {
   r.onchange = () => {
     setRollMode(r.value as RollMode);

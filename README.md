@@ -27,8 +27,12 @@ note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quic
 ## Using it
 
 1. **Melody.** The piano roll works like a DAW's:
-   - Click an empty cell to add a pin (drag to add more). Click a pin to select it,
-     Shift-click to add to the selection, Shift-drag to box-select, Ctrl/⌘+A for all.
+   - Two tools: **Draw** (B) and **Select** (V). In Draw, click an empty cell to add a
+     pin (drag to add more). In Select, drag over empty space for a selection box
+     (Shift adds to the selection), click empty space to deselect, and double-click an
+     empty cell to add a pin. In both, click a pin to select it, Shift-click to add it
+     to the selection, Ctrl/⌘+A selects all. Dragging a box or pins near the roll's
+     edge scrolls it, so a selection can span the whole song.
    - Drag selected pins to move them; *Drag snap* sets whether they snap to a step, ½ or ¼.
    - Timing is effectively continuous (1920 ticks per sixteenth, under 1 ms). The
      selection bar (or the keyboard) nudges pins: ← → by a step, Shift+← → by ¼,
@@ -55,10 +59,11 @@ note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quic
    Songs also import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
    *Undo* and *Redo* (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z) step back through edits; one drag is one step.
    On a phone the roll uses finger-sized cells and scrolls sideways with the note
-   names pinned on the left. In *Tap & scroll* mode (the default on phones) you swipe
+   names pinned on the left. Phones get a third tool, **Scroll** (the default): swipe
    to move, tap an empty cell to add a pin and tap pins to select them for the
-   selection bar. *Paint* mode lets you drag to add and move pins. A strip above
-   the roll shows the whole song; drag it to jump to any part.
+   nudge buttons. **Draw** lets you drag to add and move pins, and **Select** lets you
+   drag a box over many pins for bulk changes. A strip above the roll shows the
+   whole song; drag it to jump to any part.
 2. **Record.** Pick a song for side A and side B and how many times each repeats per
    turn. The drawings show each face at true scale. Like the originals, each centre
    label carries the song title in raised capitals arched over the hole, with the side
