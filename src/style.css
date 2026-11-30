@@ -241,7 +241,8 @@ body.phone .toolbar { gap: 0.5rem; }
 body.phone .toolbar .song-pick { flex: 1 1 60%; }
 body.phone .toolbar .song-pick select { flex: 1; min-width: 0; }
 body.phone .toolbar label:has(#song-name) { flex: 1 1 55%; }
-body.phone #song-name { width: auto; flex: 1; min-width: 0; }
+body.phone #song-name { width: 0; flex: 1 1 auto; min-width: 3rem; }
+body.phone #song-length { width: 3.8rem; }
 body.phone .toolbar .sep, body.phone #export-menu { display: none; }
 body.phone #song-menu > summary { padding: 0.25rem 0.9rem; font-size: 1.1rem !important; line-height: 1.2; }
 body.phone #song-menu .menu-items { right: 0; min-width: 15rem; }

@@ -173,7 +173,7 @@ function setRollMode(mode: RollMode): void {
     ? 'Click an empty cell to add a pin (drag to add more). Click a pin to select it, Shift-click to add to the selection, ' +
       'Shift-drag to box-select, drag to move. Double-click or right-click a pin to delete it.'
     : mode === 'tap'
-      ? 'Swipe to scroll. Tap an empty cell to add a pin; tap pins to select them, then use the buttons above to move or delete them. Drag the strip above to jump.'
+      ? 'Swipe to scroll. Tap an empty cell to add a pin; tap pins to select them, then use the buttons at the bottom to nudge or delete them. Drag the strip above to jump; pinch or use − / + to zoom.'
       : 'Drag across empty cells to add pins; drag a pin to move it. Switch to Tap & scroll to move around the song.';
 }
 try {
@@ -1096,6 +1096,7 @@ function setupPhone(): void {
   const main = $('#dock-main');
   label('#undo', '↶');
   label('#redo', '↷');
+  label('#sel-snap', 'Snap');
   main.append($('#play-song'), $('#undo'), $('#redo'), $('#zoom'));
   dock.prepend($('#sel-bar'));
   dock.hidden = false;
