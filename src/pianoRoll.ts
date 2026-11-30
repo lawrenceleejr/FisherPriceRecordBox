@@ -46,7 +46,8 @@ export interface PianoRollOptions {
 
 const coarse = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
 const TAP_SLOP = 10; // px a finger may move and still count as a tap
-const DRAG_SLOP = 3; // px before a press on a note becomes a move
+const DRAG_SLOP = 2; // px before a press on a note becomes a move
+const DOUBLE_MS = 350; // two presses on one pin within this delete it
 
 type Drag =
   | { kind: 'paint'; id: number; last: string }
@@ -71,6 +72,7 @@ export class PianoRoll {
   private axisH = 18;
   private overviewRowH = 3;
   private drag: Drag | null = null;
+  private lastPress: { note: Note; time: number } | null = null;
   mode: RollMode = coarse() ? 'tap' : 'paint';
   /** Ticks that a dragged note snaps to: 4 = a step, 2 = ½, 1 = ¼. */
   snap = TICKS_PER_STEP;
@@ -91,7 +93,6 @@ export class PianoRoll {
     this.svg.addEventListener('pointermove', (e) => this.move(e));
     this.svg.addEventListener('pointerup', (e) => this.up(e));
     this.svg.addEventListener('pointercancel', () => this.cancel());
-    this.svg.addEventListener('dblclick', (e) => this.doubleClick(e));
     this.svg.addEventListener('contextmenu', (e) => e.preventDefault());
     this.scroller.addEventListener('scroll', () => this.updateOverviewBox(), { passive: true });
     this.overview.addEventListener('pointerdown', (e) => this.overviewDrag(e));
@@ -461,7 +462,13 @@ export class PianoRoll {
     e.preventDefault();
     try { this.svg.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
 
-    if (hit && (e.button === 2 || e.altKey)) {
+    // Right-click, Alt-click or a double-click on a pin deletes it. (The browser's own
+    // dblclick event does not fire once the first press is captured for dragging.)
+    const now = performance.now();
+    const double = hit && this.lastPress?.note === hit && now - this.lastPress.time < DOUBLE_MS;
+    this.lastPress = hit ? { note: hit, time: now } : null;
+    if (hit && (e.button === 2 || e.altKey || double)) {
+      this.lastPress = null;
       this.remove(hit);
       return;
     }
@@ -613,9 +620,4 @@ export class PianoRoll {
     if (d?.kind === 'move' && d.began) this.settle();
   }
 
-  private doubleClick(e: MouseEvent): void {
-    if (this.mode === 'tap' && coarse()) return;
-    const hit = this.noteAt(e);
-    if (hit) this.remove(hit);
-  }
 }
