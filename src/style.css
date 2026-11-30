@@ -210,3 +210,61 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--hair);
   h1 { font-size: 1.8rem; }
   .dim-fields label { grid-template-columns: 1fr 5rem 5.5rem; }
 }
+
+/* ---------------------------------------------------------------- zoom */
+.zoom { display: flex; justify-content: flex-end; align-items: center; gap: 0.3rem; margin: -0.2rem 0 0.4rem; font-size: 0.85rem; }
+.zoom button { min-width: 1.9rem; padding: 0.05rem 0.4rem; }
+.zoom-level { color: var(--muted); min-width: 2.8rem; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- app-like on touch screens
+   No page zoom (pinch, double-tap or focusing a small field); the roll zooms instead. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (pointer: coarse) {
+  html { touch-action: pan-x pan-y; overscroll-behavior-y: none; }
+  body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+  /* iOS zooms into any field whose text is under 16px. */
+  input, select, textarea, button, summary { font-size: 16px !important; }
+  button, summary, label, select { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  button:active, .menu > summary:active { background: var(--hair); }
+  button:hover { border-color: var(--hair-strong); }
+}
+
+/* Phone layout (set by script on touch screens). */
+body.phone {
+  padding: calc(1rem + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    calc(var(--dock-h, 0px) + 1.5rem) max(14px, env(safe-area-inset-left));
+}
+body.phone h1 { font-size: 1.7rem; }
+body.phone .subtitle { font-size: 1rem; }
+body.phone h2 { margin-top: 1.6rem; }
+body.phone .toolbar { gap: 0.5rem; }
+body.phone .toolbar .song-pick { flex: 1 1 60%; }
+body.phone .toolbar .song-pick select { flex: 1; min-width: 0; }
+body.phone .toolbar label:has(#song-name) { flex: 1 1 55%; }
+body.phone #song-name { width: auto; flex: 1; min-width: 0; }
+body.phone .toolbar .sep, body.phone #export-menu { display: none; }
+body.phone #song-menu > summary { padding: 0.25rem 0.9rem; font-size: 1.1rem !important; line-height: 1.2; }
+body.phone #song-menu .menu-items { right: 0; min-width: 15rem; }
+body.phone .menu-items button { padding: 0.6rem 0.6rem; }
+body.phone .zoom { display: none; }
+
+.dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: flex; flex-direction: column; gap: 0.4rem;
+  padding: 0.45rem max(10px, env(safe-area-inset-right)) calc(0.45rem + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  background: var(--paper);
+  border-top: 1px solid var(--hair-strong);
+}
+.dock[hidden] { display: none; }
+.dock button { min-height: 2.6rem; padding: 0 0.3rem; }
+.dock-main { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto 1fr; gap: 0.4rem; align-items: center; }
+.dock-main #play-song { font-weight: bold; }
+.dock-main .zoom { display: contents; }
+.dock-main .zoom-level { font-size: 0.8rem; min-width: 2.6rem; }
+/* The selection controls appear only while pins are selected. */
+.dock .sel-bar { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.4rem; margin: 0; }
+.dock:not(.has-sel) .sel-bar { display: none; }
+.dock .sel-bar .sel-group { display: contents; }
+.dock .sel-bar .sel-info { grid-column: 1 / -1; min-width: 0; font-size: 0.85rem; }
+.dock .sel-bar #sel-delete { grid-column: span 2; }
+.dock .sel-bar #sel-all, .dock .sel-bar .snap { display: none; }

@@ -2,7 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- App-like on phones: no page zoom (the roll has its own zoom), edge to edge. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#fffff8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Record Box" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <meta name="description" content="Compose a melody and export a 3D-printable record for the Fisher-Price Music Box Record Player." />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <title>Record Box</title>
@@ -17,7 +26,11 @@
       <section id="melody">
         <h2>1 · Melody</h2>
         <div class="toolbar">
-          <label>Song <select id="song-select"></select></label>
+          <label class="song-pick">Song <select id="song-select"></select></label>
+          <details class="menu" id="song-menu" hidden>
+            <summary aria-label="Song actions">⋯</summary>
+            <div class="menu-items" id="song-menu-items"></div>
+          </details>
           <label>Name <input id="song-name" type="text" maxlength="60" /></label>
           <label>Steps <input id="song-length" type="number" min="1" max="128" step="1" /></label>
           <label title="Delay every off-beat note so pairs of notes go long–short">Swing <select id="swing-amount"></select></label>
@@ -67,6 +80,11 @@
           <label class="snap" title="What a dragged pin snaps to">Drag snap
             <select id="snap"><option value="4">step</option><option value="2">½ step</option><option value="1">¼ step</option></select>
           </label>
+        </div>
+        <div class="zoom" id="zoom" role="group" aria-label="Zoom the piano roll">
+          <button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+          <span id="zoom-level" class="zoom-level">100%</span>
+          <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
         </div>
         <div id="roll-host" class="roll-host"></div>
         <p id="roll-warning" class="roll-warning" role="status"></p>
@@ -154,6 +172,10 @@
       </p>
       <p><a href="https://github.com/lawrenceleejr/FisherPriceRecordBox">Source on GitHub</a></p>
     </footer>
+    <!-- Phones: Play, undo and the nudge controls live here, in thumb reach. -->
+    <div id="dock" class="dock" hidden>
+      <div class="dock-main" id="dock-main"></div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

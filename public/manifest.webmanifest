@@ -1,0 +1,17 @@
+{
+  "name": "Record Box",
+  "short_name": "Record Box",
+  "description": "Compose a melody and export a 3D-printable record for the Fisher-Price Music Box Record Player.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fffff8",
+  "theme_color": "#fffff8",
+  "categories": ["music", "utilities"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

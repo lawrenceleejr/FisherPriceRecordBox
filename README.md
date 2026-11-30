@@ -73,6 +73,15 @@ note and nudge it by ¼ or ½ step so the chord becomes a quick strum.
    [manifold](https://github.com/elalish/manifold), so the meshes are always
    watertight. *3D preview* shows the exact meshes being exported.
 
+### On a phone
+
+The page works like an app: it doesn't zoom when you pinch or tap a field, and the
+piano roll has its own zoom (− / + in the dock, or pinch the roll on an iPhone).
+Play, Undo/Redo and the controls for nudging selected pins sit in a dock at the
+bottom of the screen; song actions (New, Import, Export…) are in the ⋯ menu.
+Use *Add to Home Screen* (Safari's Share menu, or Chrome's ⋮ menu) to install it
+full screen with its own icon. It then also works offline.
+
 ### Printing tips
 
 - Use PLA or PETG with 0.1–0.15 mm layers, flat on the bed, and no supports

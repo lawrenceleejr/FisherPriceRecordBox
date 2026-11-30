@@ -12,7 +12,7 @@ import {
   sameNotes, songTicks, soundingNotes, STEPS_PER_BEAT, STEPS_PER_REV, SWING_AMOUNTS, TICKS_PER_STEP, toFpr,
   toLibraryFile, toSongFile, type Note, type Song, type SongFile, type Swing,
 } from './songs';
-import { pickFile, saveBytes, saveText } from './platform';
+import { isTauri, pickFile, saveBytes, saveText } from './platform';
 import { midiToSong, songToMidi } from './midi';
 import { toBinaryStl } from './stl';
 
@@ -500,9 +500,17 @@ document.addEventListener('drop', (e) => {
 });
 
 const exportMenu = $<HTMLDetailsElement>('#export-menu');
-const closeExportMenu = () => (exportMenu.open = false);
+const songMenu = $<HTMLDetailsElement>('#song-menu');
+const closeExportMenu = () => {
+  exportMenu.open = false;
+  songMenu.open = false;
+};
 document.addEventListener('click', (e) => {
-  if (exportMenu.open && !exportMenu.contains(e.target as Node)) closeExportMenu();
+  for (const m of [exportMenu, songMenu]) if (m.open && !m.contains(e.target as Node)) m.open = false;
+});
+// Song actions close the phone menu once chosen.
+$('#song-menu-items').addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('button')) songMenu.open = false;
 });
 $<HTMLButtonElement>('#export-midi').onclick = async () => {
   closeExportMenu();
@@ -527,6 +535,7 @@ const selButtons = [...document.querySelectorAll<HTMLButtonElement>('#sel-bar bu
 
 function renderSelectionBar(sel: Note[] = roll.selected()): void {
   selButtons.forEach((b) => (b.disabled = !sel.length));
+  $('#dock').classList.toggle('has-sel', sel.length > 0);
   if (!sel.length) {
     selInfo.textContent = 'No pins selected';
     return;
@@ -1031,6 +1040,84 @@ function renderAll(): void {
   renderPrintOptions();
   renderRecord();
   save();
+}
+
+// ------------------------------------------------------------------ zoom
+
+const ZOOM_KEY = 'fp-record-box/zoom';
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.5, 2, 3, 4];
+const zoomLevel = $('#zoom-level');
+function showZoom(z: number): void {
+  zoomLevel.textContent = `${Math.round(z * 100)}%`;
+  $<HTMLButtonElement>('#zoom-out').disabled = z <= ZOOM_STEPS[0] + 1e-3;
+  $<HTMLButtonElement>('#zoom-in').disabled = z >= ZOOM_STEPS[ZOOM_STEPS.length - 1] - 1e-3;
+  try { localStorage.setItem(ZOOM_KEY, String(z)); } catch { /* ignore */ }
+}
+roll.onZoomChange(showZoom);
+$<HTMLButtonElement>('#zoom-in').onclick = () =>
+  roll.setZoom(ZOOM_STEPS.find((z) => z > roll.zoom + 1e-3) ?? roll.zoom);
+$<HTMLButtonElement>('#zoom-out').onclick = () =>
+  roll.setZoom([...ZOOM_STEPS].reverse().find((z) => z < roll.zoom - 1e-3) ?? roll.zoom);
+try {
+  const z = parseFloat(localStorage.getItem(ZOOM_KEY) ?? '');
+  if (Number.isFinite(z)) roll.zoom = Math.max(ZOOM_STEPS[0], Math.min(ZOOM_STEPS[ZOOM_STEPS.length - 1], z));
+} catch { /* ignore */ }
+showZoom(roll.zoom);
+
+// ------------------------------------------------------------------ phone layout
+//
+// On touch screens the page behaves like an app: the page never zooms (the
+// roll zooms instead), the song actions fold into a ⋯ menu, and Play, undo and
+// the nudge controls sit in a dock at the bottom of the screen.
+
+function setupPhone(): void {
+  if (!window.matchMedia?.('(pointer: coarse)').matches) return;
+  document.body.classList.add('phone');
+
+  const items = $('#song-menu-items');
+  const label = (id: string, text: string) => {
+    const b = $<HTMLButtonElement>(id);
+    b.textContent = text;
+    return b;
+  };
+  items.append(
+    label('#new-song', 'New song'),
+    label('#dup-song', 'Duplicate song'),
+    label('#clear-song', 'Clear all pins'),
+    label('#del-song', 'Delete song'),
+    label('#import-song', 'Import… (MIDI, .fpr, .json)'),
+    $('#export-midi'),
+    $('#export-fpr'),
+    $('#export-json'),
+  );
+  songMenu.hidden = false;
+
+  const dock = $('#dock');
+  const main = $('#dock-main');
+  label('#undo', '↶');
+  label('#redo', '↷');
+  main.append($('#play-song'), $('#undo'), $('#redo'), $('#zoom'));
+  dock.prepend($('#sel-bar'));
+  dock.hidden = false;
+  // Keep the page's last lines clear of the dock.
+  new ResizeObserver(() =>
+    document.documentElement.style.setProperty('--dock-h', `${dock.offsetHeight}px`),
+  ).observe(dock);
+
+  // Safari ignores maximum-scale for pinches; stop them outside the roll,
+  // whose own pinch zooms the timeline.
+  for (const t of ['gesturestart', 'gesturechange'])
+    document.addEventListener(t, (e) => {
+      if (!(e.target as Element).closest?.('.roll-scroll')) e.preventDefault();
+    }, { passive: false });
+}
+setupPhone();
+
+// Installable, offline-capable web app (not needed inside the desktop app).
+if (import.meta.env.PROD && 'serviceWorker' in navigator && !isTauri()) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* offline support is optional */ });
+  });
 }
 
 renderAll();

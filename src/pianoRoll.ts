@@ -76,6 +76,11 @@ export class PianoRoll {
   mode: RollMode = coarse() ? 'tap' : 'paint';
   /** Ticks that a dragged note snaps to: 4 = a step, 2 = ½, 1 = ¼. */
   snap = TICKS_PER_STEP;
+  /** Horizontal zoom on top of the fitted cell width. */
+  zoom = 1;
+  static readonly ZOOM_MIN = 0.5;
+  static readonly ZOOM_MAX = 4;
+  private onZoom: ((zoom: number) => void) | null = null;
 
   constructor(private host: HTMLElement, private opts: PianoRollOptions) {
     this.overview = el('svg', { class: 'roll-overview', 'aria-label': 'Whole song overview' });
@@ -99,6 +104,42 @@ export class PianoRoll {
     this.overview.addEventListener('pointermove', (e) => e.buttons && this.overviewDrag(e));
     new ResizeObserver(() => this.render()).observe(host);
     this.applyMode();
+
+    // Pinch on the roll zooms the timeline (Safari's gesture events; the page
+    // itself does not zoom). Other browsers use the zoom buttons.
+    let pinchStart = 1;
+    let raf = 0;
+    const gesture = (e: Event & { scale?: number; clientX?: number }) => {
+      e.preventDefault();
+      if (e.type === 'gesturestart') pinchStart = this.zoom;
+      else if (e.scale) {
+        const z = pinchStart * e.scale;
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => this.setZoom(z, e.clientX));
+      }
+    };
+    for (const t of ['gesturestart', 'gesturechange', 'gestureend'])
+      this.scroller.addEventListener(t, gesture as EventListener, { passive: false });
+  }
+
+  /** Listen for zoom changes (from pinches or calls). */
+  onZoomChange(cb: (zoom: number) => void): void {
+    this.onZoom = cb;
+  }
+
+  /** Zoom the timeline, keeping the step under `anchorX` (or the middle) in place. */
+  setZoom(zoom: number, anchorX?: number): void {
+    zoom = Math.max(PianoRoll.ZOOM_MIN, Math.min(PianoRoll.ZOOM_MAX, zoom));
+    if (Math.abs(zoom - this.zoom) < 1e-3) return;
+    const sc = this.scroller;
+    const rect = sc.getBoundingClientRect();
+    const ax = anchorX === undefined ? (sc.clientWidth + this.labelW) / 2 : anchorX - rect.left;
+    const step = (sc.scrollLeft + ax - this.labelW) / this.cellW;
+    this.zoom = zoom;
+    this.render();
+    sc.scrollLeft = step * this.cellW - (ax - this.labelW);
+    this.updateOverviewBox();
+    this.onZoom?.(zoom);
   }
 
   // ---------------------------------------------------------------- public API
@@ -208,7 +249,8 @@ export class PianoRoll {
     this.rowH = touch ? 26 : 18;
     const minCell = touch ? 30 : 7;
     const avail = Math.max(200, this.host.clientWidth - 2);
-    this.cellW = Math.max(minCell, Math.min(touch ? 40 : 28, (avail - this.labelW) / s.length));
+    const fitted = Math.max(minCell, Math.min(touch ? 40 : 28, (avail - this.labelW) / s.length));
+    this.cellW = fitted * this.zoom;
     const rows = NOTE_NAMES.length;
     const w = s.length * this.cellW;
     const h = rows * this.rowH + this.axisH;
