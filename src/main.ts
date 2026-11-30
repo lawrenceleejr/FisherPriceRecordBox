@@ -12,7 +12,7 @@ import { RecordView } from './recordView';
 import {
   cloneSong, crowdedTimes, emptySong, formatSteps, fromFpr, fromLibraryFile, fromSongFile, hasOffGridNotes,
   isLegacyPreset, MAX_SIMULTANEOUS, newId, NOTE_NAMES, parseSteps, pinCount, positionLabel, presetSongs, resize,
-  sameNotes, songTicks, soundingNotes, STEPS_PER_BEAT, STEPS_PER_REV, SWING_AMOUNTS, TICKS_PER_STEP, toFpr,
+  sameNotes, songTicks, soundingNotes, STEPS_PER_BEAT, STEPS_PER_REV, swingFromPercent, swingPercent, TICKS_PER_STEP, toFpr,
   toLibraryFile, toSongFile, type Note, type Song, type SongFile, type Swing,
 } from './songs';
 import { isTauri, pickFile, saveBytes, saveText } from './platform';
@@ -390,7 +390,7 @@ function renderRollWarning(): void {
   const summary = crowdSummary(s);
   $('#roll-warning').textContent = summary
     ? `More than ${MAX_SIMULTANEOUS} notes at once at ${summary}. The player seems to sound only ` +
-      `${MAX_SIMULTANEOUS} tines together: select one of them and nudge it by ¼ or ½ step for a quick strum.`
+      `${MAX_SIMULTANEOUS} tines together: select one of them and nudge it at least ⅛ step (¼ is safer) for a quick strum.`
     : '';
 }
 
@@ -575,7 +575,7 @@ $<HTMLButtonElement>('#export-json').onclick = async () => {
 // ------------------------------------------------------------------ selection & nudging
 
 const selInfo = $('#sel-info');
-const selButtons = [...document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-dt], #sel-bar button[data-dp], #sel-snap, #sel-delete, #sel-none')];
+const selButtons = [...document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-step], #sel-bar button[data-dp], #sel-snap, #sel-delete, #sel-none')];
 
 function renderSelectionBar(sel: Note[] = roll.selected()): void {
   selButtons.forEach((b) => (b.disabled = !sel.length));
@@ -588,22 +588,31 @@ function renderSelectionBar(sel: Note[] = roll.selected()): void {
   const sounding = (n: Note) => soundingNotes({ ...s, notes: [n] })[0].t;
   if (sel.length === 1) {
     const n = sel[0];
-    selInfo.textContent = `${NOTE_NAMES[n.p]} at ${positionLabel(sounding(n))}`;
+    const t = sounding(n);
+    // Off the grid: say how far, in milliseconds at the record's speed.
+    const off = t % TICKS_PER_STEP;
+    const ms = off ? Math.round((off / TICKS_PER_STEP) * stepSeconds(s) * 1000) : 0;
+    selInfo.textContent = `${NOTE_NAMES[n.p]} at ${positionLabel(t)}${off ? ` (${ms} ms late)` : ''}`;
   } else {
     selInfo.textContent = `${sel.length} pins selected`;
   }
   $<HTMLButtonElement>('#sel-snap').disabled = !sel.some((n) => n.t % TICKS_PER_STEP);
 }
 
-document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-dt], #sel-bar button[data-dp]').forEach((b) => {
-  b.onclick = () => roll.moveSelection(Number(b.dataset.dt ?? 0), Number(b.dataset.dp ?? 0));
+/** Nudge sizes in ticks. */
+const FINE = TICKS_PER_STEP / 32;
+const FINEST = TICKS_PER_STEP / 128;
+document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-step], #sel-bar button[data-dp]').forEach((b) => {
+  b.onclick = () =>
+    roll.moveSelection(Math.round(Number(b.dataset.step ?? 0) * TICKS_PER_STEP), Number(b.dataset.dp ?? 0));
 });
 $<HTMLButtonElement>('#sel-snap').onclick = () => roll.snapSelection();
 $<HTMLButtonElement>('#sel-delete').onclick = () => roll.deleteSelection();
 $<HTMLButtonElement>('#sel-all').onclick = () => roll.selectAll();
 $<HTMLButtonElement>('#sel-none').onclick = () => roll.clearSelection();
 const snapSelect = $<HTMLSelectElement>('#snap');
-snapSelect.onchange = () => (roll.snap = Number(snapSelect.value));
+// "off" (0) drags freely, one tick at a time.
+snapSelect.onchange = () => (roll.snap = Math.max(1, Math.round(Number(snapSelect.value) * TICKS_PER_STEP)));
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
@@ -615,7 +624,9 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.ctrlKey || e.metaKey || !roll.selected().length) return;
   const sign = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
-  if (sign) roll.moveSelection(sign * (e.altKey ? 1 : e.shiftKey ? 2 : TICKS_PER_STEP), 0);
+  // ← → a step; Shift ¼; Alt/Option 1/32; Alt/Option+Shift 1/128.
+  const size = e.altKey ? (e.shiftKey ? FINEST : FINE) : e.shiftKey ? TICKS_PER_STEP / 4 : TICKS_PER_STEP;
+  if (sign) roll.moveSelection(sign * size, 0);
   else if (e.key === 'ArrowUp') roll.moveSelection(0, 1);
   else if (e.key === 'ArrowDown') roll.moveSelection(0, -1);
   else if (e.key === 'Delete' || e.key === 'Backspace') roll.deleteSelection();
@@ -625,45 +636,50 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ------------------------------------------------------------------ swing
+//
+// A continuous slider: the share of each long–short pair the first note gets.
+// Dragging it is one undo step; the roll, the drawings and the sound follow live.
 
-const swingAmount = $<HTMLSelectElement>('#swing-amount');
+const swingSlider = $<HTMLInputElement>('#swing');
+const swingValue = $<HTMLOutputElement>('#swing-value');
 const swingUnit = $<HTMLSelectElement>('#swing-unit');
 
-/** Percentage of the swung pair given to the first note (50% = straight). */
-function swingPercent(unit: Swing['unit'], amount: number): number {
-  const pair = (unit === 8 ? 2 : 1) * 2 * TICKS_PER_STEP;
-  return Math.round(((pair / 2 + amount) / pair) * 100);
+function showSwingValue(pct: number): void {
+  swingValue.textContent = pct <= 50.01 ? 'Straight' : `${(Math.round(pct * 2) / 2).toFixed(pct % 1 ? 1 : 0)}%`;
 }
-
-const QUARTERS = ['', '¼', '½', '¾', '1'];
 
 function renderSwing(s: Song): void {
-  const unit = s.swing?.unit ?? 8;
-  const amount = s.swing?.amount ?? 0;
-  swingUnit.value = String(unit);
-  swingAmount.replaceChildren(
-    new Option('Straight', '0'),
-    ...SWING_AMOUNTS[unit].map((a) => new Option(`${swingPercent(unit, a)}% (${QUARTERS[a]} step late)`, String(a))),
-  );
-  swingAmount.value = String(amount);
+  swingUnit.value = String(s.swing?.unit ?? 8);
+  const pct = swingPercent(s.swing);
+  swingSlider.value = String(pct);
+  showSwingValue(pct);
 }
 
-function setSwing(unit: Swing['unit'], amount: number): void {
+let swingCheckpointed = false;
+function applySwing(): void {
   const s = editing();
-  amount = Math.min(amount, Math.max(...SWING_AMOUNTS[unit]));
-  checkpoint();
-  s.swing = amount ? { unit, amount } : undefined;
-  renderEditor();
+  const unit = Number(swingUnit.value) as Swing['unit'];
+  const pct = Number(swingSlider.value);
+  if (!swingCheckpointed) {
+    checkpoint();
+    swingCheckpointed = true;
+  }
+  s.swing = swingFromPercent(unit, pct);
+  showSwingValue(pct);
+  roll.setSong(s);
   invalidate();
   renderRecord();
-  save();
 }
-swingAmount.onchange = () => setSwing(Number(swingUnit.value) as Swing['unit'], Number(swingAmount.value));
+swingSlider.oninput = applySwing;
+swingSlider.onchange = () => {
+  swingCheckpointed = false;
+  renderEditor();
+  save();
+};
 swingUnit.onchange = () => {
-  const unit = Number(swingUnit.value) as Swing['unit'];
-  const s = editing();
-  if (s.swing?.amount) setSwing(unit, s.swing.amount);
-  else renderSwing({ ...s, swing: { unit, amount: 0 } });
+  if (Number(swingSlider.value) > 50) applySwing();
+  swingCheckpointed = false;
+  save();
 };
 
 // ------------------------------------------------------------------ record

@@ -33,7 +33,9 @@
           </details>
           <label>Name <input id="song-name" type="text" maxlength="60" /></label>
           <label>Steps <input id="song-length" type="number" min="1" max="128" step="1" /></label>
-          <label title="Delay every off-beat note so pairs of notes go long–short">Swing <select id="swing-amount"></select></label>
+          <label class="swing" title="Delay every off-beat note so pairs of notes go long–short. 50% is straight; about 67% is a triplet feel.">Swing
+            <input id="swing" type="range" min="50" max="85" step="0.5" value="50" aria-describedby="swing-value" />
+            <output id="swing-value" for="swing">50%</output></label>
           <label>on <select id="swing-unit"><option value="8">8ths</option><option value="16">16ths</option></select></label>
           <button id="play-song" class="primary" type="button">Play</button>
           <button id="undo" type="button" title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶ Undo</button>
@@ -62,12 +64,12 @@
         <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="Selected pins">
           <span id="sel-info" class="sel-info">No pins selected</span>
           <span class="sel-group" aria-label="Move earlier or later">
-            <button type="button" data-dt="-4" title="Earlier by a step (←)">◀ 1</button>
-            <button type="button" data-dt="-2" title="Earlier by ½ step (Shift+←)">◀ ½</button>
-            <button type="button" data-dt="-1" title="Earlier by ¼ step (Alt/Option+←)">◀ ¼</button>
-            <button type="button" data-dt="1" title="Later by ¼ step (Alt/Option+→)">¼ ▶</button>
-            <button type="button" data-dt="2" title="Later by ½ step (Shift+→)">½ ▶</button>
-            <button type="button" data-dt="4" title="Later by a step (→)">1 ▶</button>
+            <button type="button" data-step="-1" title="Earlier by a step (←)">◀ 1</button>
+            <button type="button" data-step="-0.25" title="Earlier by ¼ step (Shift+←)">◀ ¼</button>
+            <button type="button" data-step="-0.03125" title="Earlier by 1/32 step, about 6 ms (Alt/Option+←; add Shift for 1/128)">◀ ·</button>
+            <button type="button" data-step="0.03125" title="Later by 1/32 step, about 6 ms (Alt/Option+→; add Shift for 1/128)">· ▶</button>
+            <button type="button" data-step="0.25" title="Later by ¼ step (Shift+→)">¼ ▶</button>
+            <button type="button" data-step="1" title="Later by a step (→)">1 ▶</button>
           </span>
           <span class="sel-group" aria-label="Move to another tine">
             <button type="button" data-dp="1" title="Up one tine (↑)" aria-label="Up one tine">▲</button>
@@ -78,7 +80,7 @@
           <button id="sel-all" type="button" title="Select all (Ctrl/⌘+A)">All</button>
           <button id="sel-none" type="button" title="Deselect (Esc)">None</button>
           <label class="snap" title="What a dragged pin snaps to">Drag snap
-            <select id="snap"><option value="4">step</option><option value="2">½ step</option><option value="1">¼ step</option></select>
+            <select id="snap"><option value="1">step</option><option value="0.5">½ step</option><option value="0.25">¼ step</option><option value="0.0625">1/16 step</option><option value="0">off</option></select>
           </label>
         </div>
         <div class="zoom" id="zoom" role="group" aria-label="Zoom the piano roll">

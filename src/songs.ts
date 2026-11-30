@@ -2,7 +2,8 @@
 //
 // A note is a pitch (0 = G3 … 15 = D6, the comb's tines from low to high) and
 // a time in ticks. The grid is in sixteenth-note *steps*; each step is split
-// into TICKS_PER_STEP ticks so a note can be nudged by ½ or ¼ of a step.
+// into TICKS_PER_STEP ticks, fine enough to place a note anywhere in time
+// (about 1.6 ms, or 0.01–0.02 mm on the disc, at the default tempo).
 // Swing is a per-song setting that delays off-beat notes when they sound;
 // the stored notes stay on the grid so swing can be changed or removed.
 
@@ -12,8 +13,13 @@ export const NOTE_NAMES = [
 ];
 export const NOTE_COUNT = NOTE_NAMES.length;
 export const MAX_STEPS = 128;
-/** Ticks per sixteenth-note step: notes can sit on quarter-steps. */
-export const TICKS_PER_STEP = 4;
+/**
+ * Ticks per sixteenth-note step. 960 divides evenly by 2, 3, 4, 5, 6, 8, 10,
+ * 12, 16, 32 and 64, so common fractions of a step are exact.
+ */
+export const TICKS_PER_STEP = 960;
+/** Resolution of the first note-list format (quarter steps). */
+const LEGACY_TICKS_PER_STEP = 4;
 /** Steps in one beat: the grid is in sixteenth notes. */
 export const STEPS_PER_BEAT = 4;
 /** Steps in one 4/4 bar. */
@@ -31,7 +37,7 @@ export interface Note {
 export interface Swing {
   /** Swing pairs of eighth notes or of sixteenth notes. */
   unit: 8 | 16;
-  /** How late the off-beat note sounds, in ticks (¼ step each). 0 = straight. */
+  /** How late the off-beat note sounds, in ticks. 0 = straight. */
   amount: number;
 }
 
@@ -109,13 +115,30 @@ export function sameNotes(a: Song, b: Song): boolean {
 
 // ---------------------------------------------------------------- swing & timing
 
-export const SWING_AMOUNTS: Record<Swing['unit'], number[]> = { 8: [1, 2, 3, 4], 16: [1, 2, 3] };
+/** Ticks spanned by a swung pair (two eighths = a beat, two sixteenths = half a beat). */
+export const swingPair = (unit: Swing['unit']) => (unit === 8 ? 2 : 1) * 2 * TICKS_PER_STEP;
+
+/** Swing is shown as the share of the pair the first note gets: 50% is straight. */
+export const SWING_MIN = 50;
+export const SWING_MAX = 85;
+
+export function swingPercent(sw: Swing | undefined): number {
+  if (!sw?.amount) return 50;
+  const pair = swingPair(sw.unit);
+  return ((pair / 2 + sw.amount) / pair) * 100;
+}
+
+export function swingFromPercent(unit: Swing['unit'], percent: number): Swing | undefined {
+  const pct = Math.max(SWING_MIN, Math.min(SWING_MAX, percent));
+  const amount = Math.round(((pct - 50) / 100) * swingPair(unit));
+  return amount > 0 ? { unit, amount } : undefined;
+}
 
 /** The tick at which a stored note actually sounds, after swing. */
 export function soundTick(song: Song, t: number): number {
   const sw = song.swing;
   if (!sw || !sw.amount) return t;
-  const pair = (sw.unit === 8 ? 2 : 1) * 2 * TICKS_PER_STEP; // ticks spanned by a swung pair
+  const pair = swingPair(sw.unit);
   return t % pair === pair / 2 ? (t + sw.amount) % songTicks(song) : t;
 }
 
@@ -134,29 +157,38 @@ export function soundingNotes(song: Song): Note[] {
   return out.sort(byTime);
 }
 
-const FRACTIONS = ['', '¼', '½', '¾'];
+const VULGAR: Record<string, string> = { '1/2': '½', '1/4': '¼', '3/4': '¾', '1/8': '⅛', '3/8': '⅜', '5/8': '⅝', '7/8': '⅞' };
 
-/** Musical position of a tick: bar.beat.sixteenth, plus a fraction when nudged. */
+/** A fraction of a step as text: ½, 3/16, 1/32 … or a decimal when it is not a simple fraction. */
+export function stepFraction(ticks: number): string {
+  for (const den of [2, 4, 8, 16, 32, 64, 128]) {
+    const num = (ticks * den) / TICKS_PER_STEP;
+    if (Number.isInteger(num)) return VULGAR[`${num}/${den}`] ?? `${num}/${den}`;
+  }
+  return (ticks / TICKS_PER_STEP).toFixed(3).replace(/^0/, '');
+}
+
+/** Musical position of a tick: bar.beat.sixteenth, plus a fraction when off the grid. */
 export function positionLabel(t: number): string {
   const step = Math.floor(t / TICKS_PER_STEP);
   const frac = t % TICKS_PER_STEP;
   const bar = Math.floor(step / STEPS_PER_BAR) + 1;
   const beat = Math.floor((step % STEPS_PER_BAR) / STEPS_PER_BEAT) + 1;
   const six = (step % STEPS_PER_BEAT) + 1;
-  return `${bar}.${beat}.${six}${frac ? ` +${FRACTIONS[frac]}` : ''}`;
+  return `${bar}.${beat}.${six}${frac ? ` +${stepFraction(frac)}` : ''}`;
 }
 
 // ---------------------------------------------------------------- text format
 
-const fmtSteps = (ticks: number) => String(+(ticks / TICKS_PER_STEP).toFixed(2));
+const fmtSteps = (ticks: number) => String(+(ticks / TICKS_PER_STEP).toFixed(4));
 
 /**
  * Parse a whitespace-separated list of events. Each token is
  *   "C5"      one note          "C5+C4"  several notes at once
  *   "."       a rest
  * optionally followed by ":n", how many sixteenth steps until the next event
- * (default 1; quarters allowed, e.g. C5:1.5). Pins have no length, so "C5:4"
- * is a pin followed by three steps of silence.
+ * (default 1; any decimal, e.g. C5:1.5 or C5:0.97). Pins have no length, so
+ * "C5:4" is a pin followed by three steps of silence.
  * With `fill` (in steps), a shorter pattern is repeated (or padded) to that length.
  */
 export function parseSteps(name: string, text: string, fill?: number): Song {
@@ -165,8 +197,8 @@ export function parseSteps(name: string, text: string, fill?: number): Song {
     const [body, lenStr] = tok.split(':');
     const len = lenStr === undefined ? 1 : Number(lenStr);
     const ticks = len * TICKS_PER_STEP;
-    if (!Number.isFinite(len) || len <= 0 || Math.abs(ticks - Math.round(ticks)) > 1e-9)
-      throw new Error(`"${tok}" has a bad length; use steps in quarters, e.g. C5:4 or C5:1.5`);
+    if (!Number.isFinite(len) || Math.round(ticks) < 1)
+      throw new Error(`"${tok}" has a bad length; use a number of steps, e.g. C5:4 or C5:1.5`);
     const notes: number[] = [];
     if (body !== '.' && body !== '-') {
       for (const n of body.split('+')) {
@@ -269,9 +301,11 @@ export function isLegacyPreset(song: Song): boolean {
 export interface SongFile {
   name: string;
   length: number;
-  /** [pitch, tick] pairs (version 2). */
+  /** Ticks per step of `notes` and `swing` (version 3; version 2 files used 4). */
+  ticksPerStep?: number;
+  /** [pitch, tick] pairs (version 2+). */
   notes?: [number, number][];
-  /** [unit, amount] (version 2). */
+  /** [unit, amount in ticks] (version 2+). */
   swing?: [number, number];
   /** One '+'/'-' string per pitch, one char per step (version 1). */
   rows?: string[];
@@ -279,12 +313,12 @@ export interface SongFile {
 
 export interface LibraryFile {
   format: 'fp-record-box';
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   songs: SongFile[];
 }
 
 export function toSongFile(s: Song): SongFile {
-  const f: SongFile = { name: s.name, length: s.length, notes: s.notes.map((n) => [n.p, n.t]) };
+  const f: SongFile = { name: s.name, length: s.length, ticksPerStep: TICKS_PER_STEP, notes: s.notes.map((n) => [n.p, n.t]) };
   if (s.swing?.amount) f.swing = [s.swing.unit, s.swing.amount];
   return f;
 }
@@ -292,20 +326,25 @@ export function toSongFile(s: Song): SongFile {
 export function fromSongFile(s: SongFile): Song {
   const length = Math.max(1, Math.min(MAX_STEPS, Number(s.length) | 0));
   const song = emptySong(String(s.name ?? 'Imported'), length);
+  // Older files counted time in coarser ticks; scale them to this resolution.
+  const scale = TICKS_PER_STEP / (Number(s.ticksPerStep) > 0 ? Number(s.ticksPerStep) : LEGACY_TICKS_PER_STEP);
   if (Array.isArray(s.notes)) {
-    song.notes = s.notes.map(([p, t]) => ({ p: Number(p), t: Number(t) }));
+    song.notes = s.notes.map(([p, t]) => ({ p: Number(p), t: Math.round(Number(t) * scale) }));
   } else if (Array.isArray(s.rows)) {
     s.rows.slice(0, NOTE_COUNT).forEach((row, p) => {
       for (let k = 0; k < length; k++) if (row[k] === '+') song.notes.push({ p, t: k * TICKS_PER_STEP });
     });
   }
-  if (Array.isArray(s.swing) && (s.swing[0] === 8 || s.swing[0] === 16) && s.swing[1] > 0)
-    song.swing = { unit: s.swing[0], amount: Math.min(4, Math.round(s.swing[1])) };
+  if (Array.isArray(s.swing) && (s.swing[0] === 8 || s.swing[0] === 16) && s.swing[1] > 0) {
+    const unit = s.swing[0] as Swing['unit'];
+    const max = swingFromPercent(unit, SWING_MAX)!.amount;
+    song.swing = { unit, amount: Math.min(max, Math.round(s.swing[1] * scale)) };
+  }
   return normalize(song);
 }
 
 export function toLibraryFile(songs: Song[]): LibraryFile {
-  return { format: 'fp-record-box', version: 2, songs: songs.map(toSongFile) };
+  return { format: 'fp-record-box', version: 3, songs: songs.map(toSongFile) };
 }
 
 export function fromLibraryFile(data: unknown): Song[] {
@@ -348,13 +387,25 @@ export function hasOffGridNotes(song: Song): boolean {
  */
 export const MAX_SIMULTANEOUS = 2;
 
-/** Sounding times (ticks) that ask for more simultaneous notes than the player seems to manage. */
+/** Notes closer together than this (⅛ step, ~25 ms at the default tempo) count as one chord. */
+export const CHORD_WINDOW = TICKS_PER_STEP / 8;
+
+/**
+ * Chords that ask for more simultaneous notes than the player seems to manage:
+ * groups of notes sounding within CHORD_WINDOW of the group's first note.
+ * `t` is the first note's sounding tick.
+ */
 export function crowdedTimes(song: Song, limit = MAX_SIMULTANEOUS): { t: number; notes: number[] }[] {
-  const groups = new Map<number, number[]>();
+  const groups: { t: number; notes: number[] }[] = [];
   for (const n of soundingNotes(song)) {
-    const g = groups.get(n.t);
-    if (g) g.push(n.p);
-    else groups.set(n.t, [n.p]);
+    const g = groups[groups.length - 1];
+    if (g && n.t - g.t < CHORD_WINDOW) g.notes.push(n.p);
+    else groups.push({ t: n.t, notes: [n.p] });
   }
-  return [...groups].filter(([, ps]) => ps.length > limit).map(([t, notes]) => ({ t, notes }));
+  return groups.filter((g) => g.notes.length > limit);
+}
+
+/** True if a note sounding at tick `t` belongs to a crowded chord. */
+export function inCrowd(crowded: { t: number }[], t: number): boolean {
+  return crowded.some((c) => t >= c.t && t - c.t < CHORD_WINDOW);
 }

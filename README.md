@@ -22,7 +22,7 @@ per turn (for example 32 steps × 4).
 
 Recordings suggest the player sounds no more than two tines at the same instant,
 so the editor flags chords of three or more notes in red. To fix one, select a
-note and nudge it by ¼ or ½ step so the chord becomes a quick strum.
+note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quick strum.
 
 ## Using it
 
@@ -30,13 +30,16 @@ note and nudge it by ¼ or ½ step so the chord becomes a quick strum.
    - Click an empty cell to add a pin (drag to add more). Click a pin to select it,
      Shift-click to add to the selection, Shift-drag to box-select, Ctrl/⌘+A for all.
    - Drag selected pins to move them; *Drag snap* sets whether they snap to a step, ½ or ¼.
-   - The selection bar (or the keyboard) nudges pins: ← → by a step, Shift+← → by ½,
-     Alt/Option+← → by ¼, ↑ ↓ to another tine, Delete to remove, Esc to deselect.
-     *Snap to grid* puts nudged pins back on the nearest step.
+   - Timing is effectively continuous (960 ticks per sixteenth, about 1.6 ms). The
+     selection bar (or the keyboard) nudges pins: ← → by a step, Shift+← → by ¼,
+     Alt/Option+← → by 1/32 (about 6 ms), Alt/Option+Shift+← → by 1/128; ↑ ↓ moves to
+     another tine, Delete removes, Esc deselects. *Snap to grid* puts nudged pins back
+     on the nearest step. Set *Drag snap* to *off* to drag pins freely.
    - Double-click or right-click a pin to delete it.
-   - *Swing* delays every off-beat 8th (or 16th) by ¼–1 step, shown as a percentage
-     (50% is straight, about 67% is a triplet feel). Notes stay on the grid, so swing
-     can be changed or removed later; the preview, the drawings and the STL all follow it.
+   - *Swing* is a smooth slider from 50% (straight) to 85%: the share of each pair of
+     8ths (or 16ths) the first note gets; about 67% is a triplet feel. Notes stay on
+     the grid, so swing can be changed or removed later; the preview, the drawings and
+     the STL all follow it live.
    *Steps* sets the pattern length. *Play* (or the space bar) previews the tune at
    the speed the record will turn. *Edit as text* takes notes with lengths in
    sixteenths, like `C5:4 E5+C4:2 .:2 G5:1.5` (quarter, eighth, eighth rest, and a

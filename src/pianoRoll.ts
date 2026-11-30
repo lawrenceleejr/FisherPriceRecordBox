@@ -18,7 +18,7 @@
 // Touch, "Tap & scroll" mode: swipes scroll; a tap adds a note or toggles its selection.
 
 import {
-  crowdedTimes, NOTE_COUNT, NOTE_NAMES, songTicks, soundTick, STEPS_PER_BAR, STEPS_PER_BEAT,
+  crowdedTimes, inCrowd, NOTE_COUNT, NOTE_NAMES, songTicks, soundTick, STEPS_PER_BAR, STEPS_PER_BEAT,
   TICKS_PER_STEP, type Note, type Song,
 } from './songs';
 
@@ -76,7 +76,7 @@ export class PianoRoll {
   private lastPress: { note: Note; time: number } | null = null;
   private glide = 0; // animation frame of a momentum scroll
   mode: RollMode = coarse() ? 'tap' : 'paint';
-  /** Ticks that a dragged note snaps to: 4 = a step, 2 = ½, 1 = ¼. */
+  /** Ticks a dragged note moves in: a step, ½, ¼ … or 1 for free dragging. */
   snap = TICKS_PER_STEP;
   /** Horizontal zoom on top of the fitted cell width. */
   zoom = 1;
@@ -325,8 +325,8 @@ export class PianoRoll {
     const pad = Math.min(2, this.cellW * 0.12);
     // Chords the player probably cannot sound are drawn in the accent colour,
     // with a short bar under them on the step axis.
-    const crowded = new Set(crowdedTimes(s).map((c) => c.t));
-    for (const t of crowded) {
+    const crowded = crowdedTimes(s);
+    for (const { t } of crowded) {
       const x = (t / TICKS_PER_STEP) * this.cellW;
       this.notesLayer.append(
         el('line', { class: 'crowd', x1: x + pad, x2: x + this.cellW - pad, y1: rows * this.rowH + 2, y2: rows * this.rowH + 2 }),
@@ -335,7 +335,7 @@ export class PianoRoll {
     for (const n of s.notes) {
       const sounding = soundTick(s, n.t);
       const cls = [
-        crowded.has(sounding) ? 'crowd' : '',
+        inCrowd(crowded, sounding) ? 'crowd' : '',
         this.selection.has(n) ? 'sel' : '',
         sounding % TICKS_PER_STEP ? 'off' : '',
       ].join(' ').trim();
@@ -372,14 +372,14 @@ export class PianoRoll {
     this.overview.setAttribute('viewBox', `0 -1 ${W} ${H + 2}`);
     const total = songTicks(s);
     const sw = W / s.length;
-    const crowded = new Set(crowdedTimes(s).map((c) => c.t));
+    const crowded = crowdedTimes(s);
     const g = el('g', { class: 'ov-notes' });
     for (const n of s.notes) {
       const t = soundTick(s, n.t);
       g.append(el('rect', {
         x: (t / total) * W, y: (rows - 1 - n.p) * this.overviewRowH,
         width: Math.max(1, sw - 0.5), height: this.overviewRowH - 0.6,
-        class: [crowded.has(t) ? 'crowd' : '', this.selection.has(n) ? 'sel' : ''].join(' ').trim(),
+        class: [inCrowd(crowded, t) ? 'crowd' : '', this.selection.has(n) ? 'sel' : ''].join(' ').trim(),
       }));
     }
     this.overview.append(el('line', { class: 'ov-base', x1: 0, x2: W, y1: H, y2: H }), g);

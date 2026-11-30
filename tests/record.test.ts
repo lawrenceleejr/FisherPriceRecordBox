@@ -4,11 +4,15 @@ import { applyOverrides, REISSUE, validateProfile, VINTAGE } from '../src/profil
 import { MIN_GAP_MM, partsFor, pinsForSide, sideStats, type RecordSpec } from '../src/record';
 import {
   crowdedTimes, formatSteps, fromFpr, fromLibraryFile, hasOffGridNotes, isLegacyPreset, normalize, parseSteps,
-  positionLabel, presetSongs, soundingNotes, STEPS_PER_REV, TICKS_PER_STEP, toFpr, toLibraryFile,
+  positionLabel, presetSongs, soundingNotes, STEPS_PER_REV, swingFromPercent, swingPercent, TICKS_PER_STEP, toFpr,
+  toLibraryFile,
 } from '../src/songs';
 import { toBinaryStl } from '../src/stl';
 
 const songs = presetSongs();
+/** A quarter step in ticks (the old resolution's unit). */
+const Q = TICKS_PER_STEP / 4;
+const q = (xs: number[]) => xs.map((x) => x * Q);
 
 function spec(over: Partial<RecordSpec> = {}): RecordSpec {
   return {
@@ -169,7 +173,7 @@ describe('polyphony', () => {
     expect(crowdedTimes(s)).toEqual([{ t: 0, notes: [7, 9, 11] }]);
     for (const p of presetSongs()) expect(crowdedTimes(p)).toEqual([]);
     // Nudging one note by a quarter step spreads the chord into a strum.
-    s.notes.find((n) => n.p === 11)!.t += 1;
+    s.notes.find((n) => n.p === 11)!.t += Q;
     expect(crowdedTimes(normalize(s))).toEqual([]);
   });
 });
@@ -177,40 +181,78 @@ describe('polyphony', () => {
 describe('nudging and swing', () => {
   it('keeps quarter-step positions through text, library files and pins', () => {
     const s = parseSteps('n', 'C5:1.25 E5:0.75 G5:2');
-    expect(s.notes).toEqual([{ p: 7, t: 0 }, { p: 9, t: 5 }, { p: 11, t: 8 }]);
+    expect(s.notes).toEqual([{ p: 7, t: 0 }, { p: 9, t: 5 * Q }, { p: 11, t: 8 * Q }]);
     expect(formatSteps(s)).toBe('C5:1.25 E5:0.75 G5:2');
     const back = fromLibraryFile(JSON.parse(JSON.stringify(toLibraryFile([s]))))[0];
     expect(back.notes).toEqual(s.notes);
     const pins = pinsForSide(VINTAGE, { song: s, repeats: 1 });
-    expect(pins.map((p) => p.angle)).toEqual([0, (5 * 360) / (4 * 4), (8 * 360) / (4 * 4)]);
+    expect(pins.map((p) => p.angle)).toEqual([0, (5 * 360) / 16, (8 * 360) / 16]);
     expect(hasOffGridNotes(s)).toBe(true);
-    expect(() => parseSteps('x', 'C5:0.3')).toThrow(/bad length/);
+    expect(() => parseSteps('x', 'C5:0.0001')).toThrow(/bad length/);
   });
 
   it('reads first-release (row) song files', () => {
     const [s] = fromLibraryFile({ format: 'fp-record-box', version: 1, songs: [{ name: 'old', length: 4, rows: ['+--+', ...Array(15).fill('----')] }] });
-    expect(s.notes).toEqual([{ p: 0, t: 0 }, { p: 0, t: 12 }]);
+    expect(s.notes).toEqual([{ p: 0, t: 0 }, { p: 0, t: 3 * TICKS_PER_STEP }]);
   });
 
   it('swing delays off-beat eighths or sixteenths without moving stored notes', () => {
     const s = parseSteps('sw', 'C5 D5 E5 F5 G5 A5 B5 C6');
-    s.swing = { unit: 8, amount: 2 };
-    expect(soundingNotes(s).map((n) => n.t)).toEqual([0, 4, 10, 12, 16, 20, 26, 28]);
-    s.swing = { unit: 16, amount: 1 };
-    expect(soundingNotes(s).map((n) => n.t)).toEqual([0, 5, 8, 13, 16, 21, 24, 29]);
-    expect(s.notes.map((n) => n.t)).toEqual([0, 4, 8, 12, 16, 20, 24, 28]);
+    s.swing = { unit: 8, amount: 2 * Q };
+    expect(soundingNotes(s).map((n) => n.t)).toEqual(q([0, 4, 10, 12, 16, 20, 26, 28]));
+    s.swing = { unit: 16, amount: Q };
+    expect(soundingNotes(s).map((n) => n.t)).toEqual(q([0, 5, 8, 13, 16, 21, 24, 29]));
+    expect(s.notes.map((n) => n.t)).toEqual(q([0, 4, 8, 12, 16, 20, 24, 28]));
     const back = fromLibraryFile(JSON.parse(JSON.stringify(toLibraryFile([s]))))[0];
-    expect(back.swing).toEqual({ unit: 16, amount: 1 });
+    expect(back.swing).toEqual({ unit: 16, amount: Q });
     // Pins follow the swung timing.
     const pins = pinsForSide(VINTAGE, { song: s, repeats: 1 });
-    expect(pins.map((p) => p.tick)).toEqual([0, 5, 8, 13, 16, 21, 24, 29]);
+    expect(pins.map((p) => p.tick)).toEqual(q([0, 5, 8, 13, 16, 21, 24, 29]));
     // .fpr has whole steps only, so swung notes round to the nearest step.
-    expect(fromFpr(toFpr(s)).notes.map((n) => n.t)).toEqual([0, 4, 8, 12, 16, 20, 24, 28]);
+    expect(fromFpr(toFpr(s)).notes.map((n) => n.t)).toEqual(q([0, 4, 8, 12, 16, 20, 24, 28]));
+  });
+
+  it('places notes far finer than a quarter step, everywhere', () => {
+    const s = parseSteps('fine', 'C5:0.0078125 E5:0.9921875 G5');
+    expect(s.notes.map((n) => n.t)).toEqual([0, TICKS_PER_STEP / 128, TICKS_PER_STEP]);
+    expect(formatSteps(s)).toBe('C5:0.0078 E5:0.9922 G5');
+    expect(parseSteps('x', formatSteps(s)).notes).toEqual(s.notes);
+    const back = fromLibraryFile(JSON.parse(JSON.stringify(toLibraryFile([s]))))[0];
+    expect(back.notes).toEqual(s.notes);
+    const pins = pinsForSide(VINTAGE, { song: s, repeats: 1 });
+    expect(pins[1].angle).toBeCloseTo(360 / 128 / 2, 9);
+  });
+
+  it('reads note-list files saved at the old quarter-step resolution', () => {
+    const [s] = fromLibraryFile({ format: 'fp-record-box', version: 2, songs: [{ name: 'v2', length: 4, notes: [[7, 0], [9, 5]], swing: [8, 2] }] });
+    expect(s.notes).toEqual([{ p: 7, t: 0 }, { p: 9, t: 5 * Q }]);
+    expect(s.swing).toEqual({ unit: 8, amount: 2 * Q });
+  });
+
+  it('swing is continuous: any percentage, both ways', () => {
+    for (const pct of [50, 52.5, 57, 66.67, 75, 85]) {
+      const sw = swingFromPercent(8, pct);
+      expect(swingPercent(sw)).toBeCloseTo(pct, 1);
+    }
+    expect(swingFromPercent(8, 50)).toBeUndefined();
+    expect(swingFromPercent(16, 99)!.amount).toBe(swingFromPercent(16, 85)!.amount);
+  });
+
+  it('treats notes within ⅛ step as one chord', () => {
+    const s = parseSteps('c', 'C5+E5+G5 .');
+    s.notes.find((n) => n.p === 11)!.t += TICKS_PER_STEP / 16;
+    expect(crowdedTimes(normalize(s))).toHaveLength(1);
+    s.notes.find((n) => n.p === 11)!.t = TICKS_PER_STEP / 8;
+    expect(crowdedTimes(normalize(s))).toHaveLength(0);
   });
 
   it('labels positions as bar.beat.sixteenth with fractions', () => {
     expect(positionLabel(0)).toBe('1.1.1');
-    expect(positionLabel(4 * 16 + 4 * 4 * 2 + 4 + 2)).toBe('2.3.2 +½');
+    const T = TICKS_PER_STEP;
+    expect(positionLabel(T * 16 + T * 8 + T + T / 2)).toBe('2.3.2 +½');
+    expect(positionLabel(T / 32)).toBe('1.1.1 +1/32');
+    expect(positionLabel(T / 128)).toBe('1.1.1 +1/128');
+    expect(positionLabel(7)).toMatch(/^1\.1\.1 \+\.00\d$/);
   });
 });
 
@@ -241,9 +283,9 @@ describe('MIDI', async () => {
 
   it('writes swing as real timing', () => {
     const s = parseSteps('sw', 'C5:2 D5:2 E5:2 F5:2');
-    s.swing = { unit: 8, amount: 2 };
+    s.swing = { unit: 8, amount: 2 * Q };
     const back = midiToSong(songToMidi(s, comb, 0.2), 'sw', comb).song;
-    expect(back.notes.map((n) => n.t)).toEqual([0, 10, 16, 26]);
+    expect(back.notes.map((n) => n.t)).toEqual(q([0, 10, 16, 26]));
     expect(back.swing).toBeUndefined();
   });
 
@@ -253,7 +295,7 @@ describe('MIDI', async () => {
     const t1 = [0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x00, 0xff, 0x2f, 0x00];
     const t2 = [0x00, 0x90, 72, 100, 48, 76, 100, 0x00, 72, 0, 0x30, 0x80, 76, 0, 0x00, 0xff, 0x2f, 0x00];
     const r = midiToSong(smf(96, [t1, t2]), 'Two tracks', comb);
-    expect(r.song.notes).toEqual([{ p: 7, t: 0 }, { p: 9, t: 8 }]);
+    expect(r.song.notes).toEqual([{ p: 7, t: 0 }, { p: 9, t: 2 * TICKS_PER_STEP }]);
     expect(r.song.name).toBe('Two tracks');
   });
 

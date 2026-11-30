@@ -13,9 +13,11 @@ import {
 } from './songs';
 
 /** MIDI ticks per quarter note in exported files. */
-export const PPQ = 480;
+export const PPQ = 960;
 const TICKS_PER_QUARTER = TICKS_PER_STEP * 4; // editor ticks per quarter note
 const MIDI_PER_TICK = PPQ / TICKS_PER_QUARTER;
+/** Editor ticks -> whole MIDI ticks (~0.8 ms at the default tempo). */
+const toMidi = (ticks: number) => Math.round(ticks * MIDI_PER_TICK);
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const midiName = (m: number) => `${NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
 
@@ -38,7 +40,7 @@ const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0) & 0x7f);
 export function songToMidi(song: Song, combMidis: number[], secondsPerStep: number): Uint8Array {
   const notes = soundingNotes(song);
   const total = songTicks(song);
-  const sixteenth = TICKS_PER_STEP * MIDI_PER_TICK;
+  const sixteenth = toMidi(TICKS_PER_STEP);
 
   type Ev = { at: number; order: number; bytes: number[] };
   const events: Ev[] = [];
@@ -50,16 +52,16 @@ export function songToMidi(song: Song, combMidis: number[], secondsPerStep: numb
 
   for (const n of notes) {
     const key = combMidis[n.p];
-    const start = n.t * MIDI_PER_TICK;
+    const start = toMidi(n.t);
     // Until the same tine sounds again (the record wraps), at most a sixteenth.
     const next = notes.find((m) => m.p === n.p && m.t > n.t) ?? notes.find((m) => m.p === n.p);
-    const gap = next && next !== n ? ((next.t - n.t + total) % total || total) * MIDI_PER_TICK : Infinity;
-    const len = Math.max(1, Math.min(sixteenth, gap - 1, total * MIDI_PER_TICK - start));
+    const gap = next && next !== n ? toMidi((next.t - n.t + total) % total || total) : Infinity;
+    const len = Math.max(1, Math.min(sixteenth, gap - 1, toMidi(total) - start));
     events.push({ at: start, order: 2, bytes: [0x90, key, 96] });
     events.push({ at: start + len, order: 1, bytes: [0x80, key, 0] });
   }
   // End the track at the end of the pattern so the clip keeps its length.
-  const end = Math.max(total * MIDI_PER_TICK, ...events.map((e) => e.at));
+  const end = Math.max(toMidi(total), ...events.map((e) => e.at));
   events.push({ at: end, order: 3, bytes: [0xff, 0x2f, 0x00] });
   events.sort((a, b) => a.at - b.at || a.order - b.order);
 
