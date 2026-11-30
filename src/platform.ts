@@ -3,14 +3,19 @@
 export const isTauri = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-const safeName = (name: string) => name.replace(/[^A-Za-z0-9 _.+()&',-]+/g, '_').slice(0, 120) || 'record';
+/** Letters (any script), digits and a few safe symbols; everything else becomes '_'. */
+const safeName = (name: string) =>
+  name.replace(/[^\p{L}\p{N} _.+()&',-]+/gu, '_').slice(0, 120) || 'record';
+/** Request headers must be ASCII: fold accents (é → e) and drop what remains. */
+const asciiName = (name: string) =>
+  name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]+/g, '_');
 
 /** Returns false if the user cancelled a native save dialog. */
 export async function saveBytes(name: string, bytes: Uint8Array, mime: string): Promise<boolean> {
   const filename = safeName(name);
   if (isTauri()) {
     const { invoke } = await import('@tauri-apps/api/core');
-    const path = await invoke<string | null>('save_file', bytes, { headers: { 'x-filename': filename } });
+    const path = await invoke<string | null>('save_file', bytes, { headers: { 'x-filename': asciiName(filename) } });
     return path !== null;
   }
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime });
