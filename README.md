@@ -61,7 +61,8 @@ note and nudge it by ¼ or ½ step so the chord becomes a quick strum.
    label carries the song title in raised capitals arched over the hole, with the side
    letter below it (Nunito Black, SIL Open Font License). Long titles wrap further
    round the hole and shrink, down to a printable size, and are shortened with "…"
-   only if they still don't fit. Turn titles off under *Print as*. *Save this record* keeps it,
+   only if they still don't fit. Side A also carries the maker's initials, small, above
+   the hole (set them under *Print as*; default LL). Turn titles off under *Print as*. *Save this record* keeps it,
    with both songs and the print settings, on a shelf in your browser. Your
    current work is also saved automatically, so it is still there after a reload.
 3. **Player and print.**
@@ -70,9 +71,10 @@ note and nudge it by ¼ or ½ step so the chord becomes a quick strum.
      The numbers are an **estimate**. Measure a record and enter the values under
      *Dimensions*. Teardowns report that the battery reissue plays songs from a chip
      and uses the disc only to choose one, so custom pins probably won't sound on it.
-   - *Print as*: **two halves, glued** (each face prints upward with a flat back,
-     which gives the best results), **one piece** (like the original, with side B facing
-     the bed), or **single-sided**.
+   - *Print as*: **one piece, two sides** (the default: a single double-sided disc like
+     the original, printed side A up with no supports; side B's title is engraved into
+     the back), **two halves, glued** (each face prints upward with a flat back, for the
+     best detail on both sides), or **single-sided**.
 4. **Download STL.** The STL is built in your browser with
    [manifold](https://github.com/elalish/manifold), so the meshes are always
    watertight. *3D preview* shows the exact meshes being exported.

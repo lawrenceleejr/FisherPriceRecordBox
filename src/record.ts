@@ -8,18 +8,19 @@ export type Layout = 'one-piece' | 'halves' | 'single';
 
 export const LAYOUTS: { id: Layout; label: string; detail: string }[] = [
   {
+    id: 'one-piece',
+    label: 'One piece, two sides',
+    detail:
+      'A single double-sided disc like the original, printed with side A up and no supports. ' +
+      'Side B’s grooves print as short 2 mm bridges, and its title is engraved into the flat back. ' +
+      'If the record rocks on the turntable, add the back recess below (it then needs supports).',
+  },
+  {
     id: 'halves',
     label: 'Two halves, glued',
     detail:
       'Each side prints face-up as a half-thickness disc with a flat back. Glue them back to back; ' +
-      'pins of filament through the drive holes keep them aligned. Easiest to print well.',
-  },
-  {
-    id: 'one-piece',
-    label: 'One piece, two sides',
-    detail:
-      'A single double-sided disc like the original. Side B faces the bed, so its grooves print as ' +
-      '2 mm bridges and the centre recess needs supports (or turn the bottom recess off).',
+      'pins of filament through the drive holes keep them aligned. Best detail on both sides.',
   },
   {
     id: 'single',

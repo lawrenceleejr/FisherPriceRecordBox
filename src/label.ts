@@ -33,6 +33,11 @@ export const TITLE_CAP_MAX = 4.6;
 /** Below this the strokes get too thin for a 0.4 mm nozzle. */
 export const TITLE_CAP_MIN = 3.0;
 const SIDE_CAP = 4.2;
+/** Maker's initials: small, like the catalogue mark on the originals, but still printable. */
+const INITIALS_CAP = 3.0;
+export const INITIALS_MAX = 6;
+/** Depth of lettering engraved into a flat face (a label that faces the print bed). */
+export const ENGRAVE_DEPTH = 0.4;
 /** Arc the title may span, degrees: like the originals at first, wrapping further for long titles. */
 const SWEEP = 200;
 const SWEEP_LONG = 290;
@@ -109,7 +114,7 @@ function advances(font: Font, text: string, size: number): number[] {
   return [...text].map((c) => font.getAdvanceWidth(c, size) + TRACKING * size);
 }
 
-export function layoutLabel(font: Font, title: string, side: 'A' | 'B', p: Profile): LabelLayout {
+export function layoutLabel(font: Font, title: string, side: 'A' | 'B', p: Profile, initials = ''): LabelLayout {
   const ratio = capRatio(font);
   const contours: Contour[] = [];
 
@@ -178,6 +183,20 @@ export function layoutLabel(font: Font, title: string, side: 'A' | 'B', p: Profi
   const top = -(p.centerHoleD / 2 + 2);
   for (const ct of flatten(font.getPath(side, -w / 2, 0, sideSize).commands))
     contours.push(ct.map(([u, v]) => [u, v + top - SIDE_CAP]));
+
+  // Maker's initials, small and upright between the centre hole and the title.
+  const init = drawable(font, initials.toUpperCase().replace(/\s+/g, '')).slice(0, INITIALS_MAX);
+  if (init) {
+    const size = INITIALS_CAP / ratio;
+    const adv = advances(font, init, size);
+    const width = adv.reduce((a, b) => a + b, 0) - TRACKING * size;
+    const base = p.centerHoleD / 2 + 1.8;
+    let x = -width / 2;
+    [...init].forEach((ch, i) => {
+      for (const ct of flatten(font.getPath(ch, x, 0, size).commands)) contours.push(ct.map(([u, v]) => [u, v + base]));
+      x += adv[i];
+    });
+  }
 
   return { contours, titleContours, text, capHeight: cap, shortened };
 }

@@ -180,6 +180,8 @@ svg.record .title { font-size: 3.6px; fill: var(--muted); font-style: italic; }
 fieldset { border: none; padding: 0; margin: 0; }
 legend { font-style: italic; padding: 0; margin-bottom: 0.3rem; }
 label.radio, label.check { display: block; margin: 0.15rem 0; cursor: pointer; }
+label.initials { display: flex; align-items: center; gap: 0.5rem; margin: 0.3rem 0 0.3rem 1.6rem; }
+label.initials input { width: 5rem; text-transform: uppercase; }
 label.disabled { opacity: 0.45; }
 
 #dims { margin-top: 1rem; }
@@ -251,8 +253,23 @@ body.phone #song-name { width: 0; flex: 1 1 auto; min-width: 3rem; }
 body.phone #song-length { width: 3.8rem; }
 body.phone .toolbar .sep, body.phone #export-menu { display: none; }
 body.phone #song-menu > summary { padding: 0.25rem 0.9rem; font-size: 1.1rem !important; line-height: 1.2; }
-body.phone #song-menu .menu-items { right: 0; min-width: 15rem; }
-body.phone .menu-items button { padding: 0.6rem 0.6rem; }
+/* On phones the ⋯ menu is a sheet that slides up from the bottom, over a dimmed
+   page (tap the dimmed part to close), so it is never off screen. */
+body.phone .menu[open] > summary::before {
+  content: ''; position: fixed; inset: 0; z-index: 29; background: rgb(0 0 0 / 0.28); cursor: default;
+}
+body.phone #song-menu .menu-items {
+  position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; top: auto; min-width: 0;
+  max-height: 75vh; overflow-y: auto; overscroll-behavior: contain;
+  padding: 0.5rem max(0.75rem, env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  border: none; border-top: 1px solid var(--hair-strong); border-radius: 14px 14px 0 0;
+  box-shadow: 0 -6px 24px rgb(0 0 0 / 0.18);
+  animation: sheet-up 0.18s ease-out;
+}
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { body.phone #song-menu .menu-items { animation: none; } }
+body.phone .menu-items button { padding: 0.75rem 0.6rem; border-bottom: 1px solid var(--hair); border-radius: 0; }
+body.phone .menu-items button:last-child { border-bottom: none; }
 
 .dock {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;

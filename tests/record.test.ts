@@ -316,6 +316,33 @@ describe('centre labels', async () => {
     expect(long.capHeight).toBeCloseTo(TITLE_CAP_MIN, 5);
   });
 
+  it('puts the maker’s initials between the centre hole and the title', () => {
+    const plain = layoutLabel(font, 'Ode to Joy', 'A', VINTAGE);
+    const signed = layoutLabel(font, 'Ode to Joy', 'A', VINTAGE, 'll');
+    const extra = signed.contours.slice(plain.contours.length).flat();
+    expect(extra.length).toBeGreaterThan(0);
+    const titleInner = Math.min(...signed.contours.slice(0, signed.titleContours).flat().map(([x, y]) => Math.hypot(x, y)));
+    for (const [x, y] of extra) {
+      expect(y).toBeGreaterThan(VINTAGE.centerHoleD / 2 + 0.5);
+      expect(Math.hypot(x, y)).toBeLessThan(titleInner - 1);
+    }
+  });
+
+  it('engraves side B’s title into the flat back of a one-piece record', async () => {
+    const { ENGRAVE_DEPTH } = await import('../src/label');
+    const label = layoutLabel(font, 'Mary Had a Little Lamb', 'B', VINTAGE).contours;
+    const sides = (l?: [number, number][][]) => [{ song: songs[0], repeats: 1 }, { song: songs[1], repeats: 1, label: l }] as RecordSpec['sides'];
+    const [plain] = await buildRecord(spec({ layout: 'one-piece', bottomRecess: false, sides: sides() }));
+    const [m] = await buildRecord(spec({ layout: 'one-piece', bottomRecess: false, sides: sides(label) }));
+    expect(m.genus).toBe(5);
+    expect(m.volume).toBeLessThan(plain.volume - 2);
+    expect(m.bbox.min[2]).toBeCloseTo(0, 6); // nothing sticks out below the back
+    const p = m.positions;
+    let floor = false;
+    for (let i = 2; i < p.length; i += 3) if (Math.abs(p[i] - ENGRAVE_DEPTH) < 1e-3 && Math.hypot(p[i - 2], p[i - 1]) < VINTAGE.recessD / 2) floor = true;
+    expect(floor).toBe(true);
+  });
+
   it('prints raised lettering that stays below the record surface', async () => {
     const label = layoutLabel(font, 'Ode to Joy', 'A', VINTAGE).contours;
     const blank = (await buildRecord(spec({ layout: 'single', sides: [{ song: songs[2], repeats: 1 }, { song: null, repeats: 1 }] })))[0];

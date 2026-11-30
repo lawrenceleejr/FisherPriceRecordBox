@@ -1,7 +1,7 @@
 import './style.css';
 import fontUrl from '@fontsource/nunito/files/nunito-latin-900-normal.woff?url';
 import { parse as parseFont, type Font } from 'opentype.js';
-import { labelRaise, layoutLabel, type LabelLayout } from './label';
+import { INITIALS_MAX, labelRaise, layoutLabel, type LabelLayout } from './label';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { pluck, playLoop, unlockAudio, type Playback } from './audio';
 import { buildRecord, type MeshData } from './geometry';
@@ -33,7 +33,14 @@ interface State {
   reverse: boolean;
   /** Raised song titles on the centre labels. */
   labels: boolean;
+  /** Maker's initials on side A's label. */
+  initials: string;
+  /** Version of the defaults this state was saved with. */
+  defaultsVersion?: number;
 }
+
+/** Bumped when a default changes in a way saved work should pick up once. */
+const DEFAULTS_VERSION = 2;
 
 const STORE_KEY = 'fp-record-box/v2';
 const LEGACY_STORE_KEY = 'fp-record-box/v1';
@@ -52,10 +59,12 @@ function defaultState(): State {
     ],
     profileId: 'vintage',
     overrides: {},
-    layout: 'halves',
+    layout: 'one-piece',
     bottomRecess: false,
     reverse: false,
     labels: true,
+    initials: 'LL',
+    defaultsVersion: DEFAULTS_VERSION,
   };
 }
 
@@ -67,6 +76,9 @@ function parseStored(raw: string): State {
   songs.forEach((song, i) => (song.id = ids[i] ?? song.id));
   const st: State = { ...defaultState(), ...s, songs };
   if (!songs.some((x) => x.id === st.editingId)) st.editingId = songs[0]?.id;
+  // Work saved before one-piece became the default, still on the old default (halves), moves over once.
+  if ((s.defaultsVersion ?? 1) < 2 && s.layout === 'halves') st.layout = 'one-piece';
+  st.defaultsVersion = DEFAULTS_VERSION;
   return st;
 }
 
@@ -133,10 +145,11 @@ function labelFor(i: number): LabelLayout | null {
   if (!labelFont || !state.labels) return null;
   const p = profile();
   const name = songById(state.sides[i].songId)?.name ?? '';
-  const key = JSON.stringify([name, i, p.centerHoleD, p.driveHoleD, p.driveHoleOffset, p.recessD]);
+  const initials = i === 0 ? state.initials : '';
+  const key = JSON.stringify([name, i, initials, p.centerHoleD, p.driveHoleD, p.driveHoleOffset, p.recessD]);
   let layout = labelCache.get(key);
   if (!layout) {
-    layout = layoutLabel(labelFont, name, i ? 'B' : 'A', p);
+    layout = layoutLabel(labelFont, name, i ? 'B' : 'A', p, initials);
     labelCache.set(key, layout);
   }
   return layout;
@@ -762,6 +775,8 @@ function renderPrintOptions(): void {
   br.parentElement!.classList.toggle('disabled', br.disabled);
   $<HTMLInputElement>('#reverse').checked = state.reverse;
   $<HTMLInputElement>('#labels').checked = state.labels;
+  $<HTMLInputElement>('#initials').value = state.initials;
+  $<HTMLInputElement>('#initials').disabled = !state.labels;
   renderDims();
 }
 
@@ -773,6 +788,13 @@ $<HTMLInputElement>('#bottom-recess').onchange = (e) => {
 };
 $<HTMLInputElement>('#labels').onchange = (e) => {
   state.labels = (e.target as HTMLInputElement).checked;
+  $<HTMLInputElement>('#initials').disabled = !state.labels;
+  invalidate();
+  renderRecord();
+  save();
+};
+$<HTMLInputElement>('#initials').oninput = (e) => {
+  state.initials = (e.target as HTMLInputElement).value.slice(0, INITIALS_MAX);
   invalidate();
   renderRecord();
   save();
@@ -870,8 +892,8 @@ function renderWarnings(): void {
     });
     if (labelRaise(p) <= 0.15)
       items.push(['info', 'The label recess is too shallow for raised lettering, so the titles are left off.']);
-    else if (state.layout === 'one-piece' && !state.bottomRecess && songById(state.sides[1].songId))
-      items.push(['info', 'Side B has no title: its label faces the bed. Tick “Recess the centre label on the back too” to add one (it then needs supports).']);
+    else if (state.layout === 'one-piece' && !state.bottomRecess)
+      items.push(['info', 'Side B faces the print bed, so its title is engraved into the flat back instead of standing proud. It prints cleanly with no supports.']);
   }
   if (state.layout === 'one-piece' && state.bottomRecess)
     items.push(['info', `The back recess is a ${fmt(p.recessD, 0)} mm overhang when printed: enable supports for that area.`]);

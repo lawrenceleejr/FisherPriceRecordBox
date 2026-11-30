@@ -2,7 +2,7 @@
 
 import Module from 'manifold-3d';
 import type { CrossSection as CS, Manifold as M, ManifoldToplevel } from 'manifold-3d';
-import { labelRaise } from './label';
+import { ENGRAVE_DEPTH, labelRaise } from './label';
 import type { Profile } from './profiles';
 import { partsFor, pinsForSide, type PartSpec, type RecordSpec, type SideSpec } from './record';
 
@@ -108,10 +108,14 @@ function buildPart(mf: ManifoldToplevel, spec: RecordSpec, part: PartSpec): M {
     const adds: M[] = [];
     if (part.recessTop && part.top?.label?.length)
       adds.push(keepOut(new CrossSection(part.top.label, 'NonZero')).extrude(raise + EPS).translate([0, 0, t - p.recessDepth - EPS]));
-    if (part.recessBottom && part.bottom?.label?.length) {
+    if (part.bottom?.label?.length) {
       // Read after flipping about X, so mirror y.
-      const mirrored = part.bottom.label.map((ct) => ct.map(([x, y]) => [x, -y] as [number, number]));
-      adds.push(keepOut(new CrossSection(mirrored, 'NonZero')).extrude(raise + EPS).translate([0, 0, p.recessDepth - raise]));
+      const mirrored = keepOut(new CrossSection(
+        part.bottom.label.map((ct) => ct.map(([x, y]) => [x, -y] as [number, number])), 'NonZero'));
+      if (part.recessBottom) adds.push(mirrored.extrude(raise + EPS).translate([0, 0, p.recessDepth - raise]));
+      // No recess: the label faces the print bed, so engrave it instead of
+      // standing it proud. Engraving prints cleanly on the bed with no supports.
+      else body = body.subtract(mirrored.extrude(ENGRAVE_DEPTH + EPS).translate([0, 0, -EPS]));
     }
     if (adds.length) body = Manifold.union([body, ...adds]);
   }
