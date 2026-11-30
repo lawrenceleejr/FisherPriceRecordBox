@@ -130,6 +130,7 @@ svg.roll .notes line.crowd { stroke: var(--accent); stroke-width: 2; }
 .melody-status { color: var(--muted); font-size: 0.88rem; margin: 0.4rem 0 0; }
 .melody-status:empty { display: none; }
 .menu { position: relative; display: inline-block; }
+.menu[hidden] { display: none; }
 .menu > summary { list-style: none; cursor: pointer; font-size: 0.92rem; border: 1px solid var(--hair-strong); border-radius: 3px; padding: 0.2rem 0.5rem; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu > summary:hover, .menu[open] > summary { border-color: var(--ink); }
