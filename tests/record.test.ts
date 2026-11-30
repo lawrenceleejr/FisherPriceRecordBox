@@ -252,7 +252,8 @@ describe('nudging and swing', () => {
     expect(positionLabel(T * 16 + T * 8 + T + T / 2)).toBe('2.3.2 +½');
     expect(positionLabel(T / 32)).toBe('1.1.1 +1/32');
     expect(positionLabel(T / 128)).toBe('1.1.1 +1/128');
-    expect(positionLabel(7)).toMatch(/^1\.1\.1 \+\.00\d$/);
+    expect(positionLabel(7)).toBe('1.1.1 +0.004');
+    expect(positionLabel(1000)).toBe('1.1.1 +0.52');
   });
 });
 

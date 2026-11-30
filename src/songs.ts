@@ -165,7 +165,8 @@ export function stepFraction(ticks: number): string {
     const num = (ticks * den) / TICKS_PER_STEP;
     if (Number.isInteger(num)) return VULGAR[`${num}/${den}`] ?? `${num}/${den}`;
   }
-  return (ticks / TICKS_PER_STEP).toFixed(3).replace(/^0/, '');
+  const v = ticks / TICKS_PER_STEP;
+  return v < 0.01 ? v.toFixed(3) : v.toFixed(2);
 }
 
 /** Musical position of a tick: bar.beat.sixteenth, plus a fraction when off the grid. */
