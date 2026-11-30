@@ -30,7 +30,7 @@ note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quic
    - Click an empty cell to add a pin (drag to add more). Click a pin to select it,
      Shift-click to add to the selection, Shift-drag to box-select, Ctrl/⌘+A for all.
    - Drag selected pins to move them; *Drag snap* sets whether they snap to a step, ½ or ¼.
-   - Timing is effectively continuous (960 ticks per sixteenth, about 1.6 ms). The
+   - Timing is effectively continuous (1920 ticks per sixteenth, under 1 ms). The
      selection bar (or the keyboard) nudges pins: ← → by a step, Shift+← → by ¼,
      Alt/Option+← → by 1/32 (about 6 ms), Alt/Option+Shift+← → by 1/128; ↑ ↓ moves to
      another tine, Delete removes, Esc deselects. *Snap to grid* puts nudged pins back

@@ -3,7 +3,7 @@
 // A note is a pitch (0 = G3 … 15 = D6, the comb's tines from low to high) and
 // a time in ticks. The grid is in sixteenth-note *steps*; each step is split
 // into TICKS_PER_STEP ticks, fine enough to place a note anywhere in time
-// (about 1.6 ms, or 0.01–0.02 mm on the disc, at the default tempo).
+// (about 0.8 ms, or under 0.01 mm on the disc, at the default tempo).
 // Swing is a per-song setting that delays off-beat notes when they sound;
 // the stored notes stay on the grid so swing can be changed or removed.
 
@@ -14,10 +14,10 @@ export const NOTE_NAMES = [
 export const NOTE_COUNT = NOTE_NAMES.length;
 export const MAX_STEPS = 128;
 /**
- * Ticks per sixteenth-note step. 960 divides evenly by 2, 3, 4, 5, 6, 8, 10,
- * 12, 16, 32 and 64, so common fractions of a step are exact.
+ * Ticks per sixteenth-note step. 1920 divides evenly by 2, 3, 4, 5, 6, 8, 10,
+ * 12, 15, 16, 32, 64 and 128, so every nudge size and common fraction is exact.
  */
-export const TICKS_PER_STEP = 960;
+export const TICKS_PER_STEP = 1920;
 /** Resolution of the first note-list format (quarter steps). */
 const LEGACY_TICKS_PER_STEP = 4;
 /** Steps in one beat: the grid is in sixteenth notes. */
