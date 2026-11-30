@@ -225,7 +225,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; -webkit-tap-highlight-color: transparent; }
   /* The roll scrolls sideways under script control (axis-locked swipes with momentum),
      never natively, so it cannot drift on a vertical swipe or rubber-band. */
-  .roll-scroll { overflow-x: hidden; overscroll-behavior: none; touch-action: pan-y; }
+  /* Sideways overscroll is off; vertical swipes must still chain to the page. */
+  .roll-scroll { overflow-x: hidden; overflow-y: hidden; overscroll-behavior-x: none; overscroll-behavior-y: auto; touch-action: pan-y; }
   /* iOS zooms into any field whose text is under 16px. */
   input, select, textarea, button, summary { font-size: 16px !important; }
   button, summary, label, select { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
