@@ -124,6 +124,18 @@ svg.roll-overview .ov-notes rect.sel { fill: var(--select); }
 svg.roll .notes line.crowd { stroke: var(--accent); stroke-width: 2; }
 .roll-warning { color: var(--warn); font-size: 0.88rem; margin: 0.4rem 0 0; }
 .roll-warning:empty { display: none; }
+.melody-status { color: var(--muted); font-size: 0.88rem; margin: 0.4rem 0 0; }
+.melody-status:empty { display: none; }
+.menu { position: relative; display: inline-block; }
+.menu > summary { list-style: none; cursor: pointer; font-size: 0.92rem; border: 1px solid var(--hair-strong); border-radius: 3px; padding: 0.2rem 0.5rem; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu > summary:hover, .menu[open] > summary { border-color: var(--ink); }
+.menu-items { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; min-width: 17rem; display: flex; flex-direction: column;
+  background: var(--paper); border: 1px solid var(--hair-strong); border-radius: 3px; padding: 0.25rem; box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); }
+.menu-items button { border: none; text-align: left; padding: 0.35rem 0.5rem; }
+.menu-items button:hover { background: var(--hair); }
+.menu-items .hint { display: block; font-size: 0.78rem; }
+body.dropping { outline: 3px dashed var(--select); outline-offset: -8px; }
 svg.roll .playhead { stroke: var(--accent); stroke-width: 1.5; }
 
 .text-edit { margin-top: 0.6rem; }

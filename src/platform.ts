@@ -29,16 +29,13 @@ export function saveText(name: string, text: string, mime = 'text/plain'): Promi
   return saveBytes(name, new TextEncoder().encode(text), mime);
 }
 
-/** Open a file picker and resolve with the chosen file's text. */
-export function pickTextFile(accept: string): Promise<{ name: string; text: string } | null> {
+/** Open a file picker and resolve with the chosen file (or null if cancelled). */
+export function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
-    input.onchange = async () => {
-      const f = input.files?.[0];
-      resolve(f ? { name: f.name, text: await f.text() } : null);
-    };
+    input.onchange = () => resolve(input.files?.[0] ?? null);
     input.click();
   });
 }

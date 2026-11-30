@@ -12,7 +12,8 @@ import {
   sameNotes, songTicks, soundingNotes, STEPS_PER_BEAT, STEPS_PER_REV, SWING_AMOUNTS, TICKS_PER_STEP, toFpr,
   toLibraryFile, toSongFile, type Note, type Song, type SongFile, type Swing,
 } from './songs';
-import { pickTextFile, saveBytes, saveText } from './platform';
+import { pickFile, saveBytes, saveText } from './platform';
+import { midiToSong, songToMidi } from './midi';
 import { toBinaryStl } from './stl';
 
 // ------------------------------------------------------------------ state
@@ -367,6 +368,7 @@ function replaceSong(next: Song): void {
 
 songSelect.onchange = () => {
   stopPlayback();
+  melodyStatus.textContent = '';
   state.editingId = songSelect.value;
   renderEditor();
   save();
@@ -443,27 +445,79 @@ $<HTMLButtonElement>('#apply-text').onclick = () => {
     textError.textContent = (err as Error).message;
   }
 };
-$<HTMLButtonElement>('#import-song').onclick = async () => {
-  const f = await pickTextFile('.json,.fpr,.txt');
-  if (!f) return;
+const melodyStatus = $('#melody-status');
+
+/** Import a song file: MIDI, .fpr or a Record Box .json library. */
+async function importFile(f: File): Promise<void> {
+  const lower = f.name.toLowerCase();
+  const base = f.name.replace(/\.[^.]+$/, '');
   try {
-    const imported = f.name.toLowerCase().endsWith('.json')
-      ? fromLibraryFile(JSON.parse(f.text))
-      : [fromFpr(f.text, f.name.replace(/\.[^.]+$/, ''))];
+    let imported: Song[];
+    let report: string[] = [];
+    if (/\.(mid|midi|smf|kar)$/.test(lower)) {
+      const r = midiToSong(new Uint8Array(await f.arrayBuffer()), base, profile().notes.map((n) => n.midi));
+      imported = [r.song];
+      report = r.report;
+    } else if (lower.endsWith('.json')) {
+      imported = fromLibraryFile(JSON.parse(await f.text()));
+    } else {
+      imported = [fromFpr(await f.text(), base)];
+    }
+    stopPlayback();
     checkpoint();
     state.songs.push(...imported);
     state.editingId = imported[0].id;
+    invalidate();
     renderAll();
+    const what = imported.length > 1 ? `${imported.length} songs` : `“${imported[0].name}”`;
+    melodyStatus.textContent = `Imported ${what}. ${report.join(' ')}`.trim();
   } catch (err) {
+    melodyStatus.textContent = '';
     alert(`Could not import ${f.name}: ${(err as Error).message}`);
   }
+}
+
+$<HTMLButtonElement>('#import-song').onclick = async () => {
+  const f = await pickFile('.mid,.midi,.json,.fpr,.txt');
+  if (f) await importFile(f);
 };
-$<HTMLButtonElement>('#export-song').onclick = async () => {
+
+// Drop a file anywhere on the page to import it.
+document.addEventListener('dragover', (e) => {
+  if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
+  e.preventDefault();
+  document.body.classList.add('dropping');
+});
+document.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) document.body.classList.remove('dropping');
+});
+document.addEventListener('drop', (e) => {
+  document.body.classList.remove('dropping');
+  const f = e.dataTransfer?.files?.[0];
+  if (!f) return;
+  e.preventDefault();
+  void importFile(f);
+});
+
+const exportMenu = $<HTMLDetailsElement>('#export-menu');
+const closeExportMenu = () => (exportMenu.open = false);
+document.addEventListener('click', (e) => {
+  if (exportMenu.open && !exportMenu.contains(e.target as Node)) closeExportMenu();
+});
+$<HTMLButtonElement>('#export-midi').onclick = async () => {
+  closeExportMenu();
   const s = editing();
-  const fpr = s.length <= 128 && confirm('Export as .fpr (compatible with other Fisher-Price record makers)?\n\nCancel exports every song as a .json library instead.');
-  if (fpr && hasOffGridNotes(s) && !confirm('.fpr files only hold whole steps, so swing and nudged notes will be rounded to the nearest step. Continue?')) return;
-  if (fpr) await saveText(`${s.name}.fpr`, toFpr(s));
-  else await saveText('record-box-songs.json', JSON.stringify(toLibraryFile(state.songs), null, 1), 'application/json');
+  await saveBytes(`${s.name}.mid`, songToMidi(s, profile().notes.map((n) => n.midi), stepSeconds(s)), 'audio/midi');
+};
+$<HTMLButtonElement>('#export-fpr').onclick = async () => {
+  closeExportMenu();
+  const s = editing();
+  if (hasOffGridNotes(s) && !confirm('.fpr files only hold whole steps, so swing and nudged notes will be rounded to the nearest step. Continue?')) return;
+  await saveText(`${s.name}.fpr`, toFpr(s));
+};
+$<HTMLButtonElement>('#export-json').onclick = async () => {
+  closeExportMenu();
+  await saveText('record-box-songs.json', JSON.stringify(toLibraryFile(state.songs), null, 1), 'application/json');
 };
 
 // ------------------------------------------------------------------ selection & nudging

@@ -41,7 +41,15 @@ note and nudge it by ¼ or ½ step so the chord becomes a quick strum.
    the speed the record will turn. *Edit as text* takes notes with lengths in
    sixteenths, like `C5:4 E5+C4:2 .:2 G5:1.5` (quarter, eighth, eighth rest, and a
    note one and a half sixteenths long).
-   Songs import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
+   **MIDI:** *Export ▾ → MIDI file* writes a `.mid` (4/4, at the tempo the record
+   plays) that opens in Ableton, Logic, GarageBand and other DAWs; swing and nudges
+   are written as real timing. *Import…* (or dropping a file on the page) reads
+   `.mid` files back. Times round to the nearest ¼ step. The comb has only 16 pitches,
+   so the import transposes the file to fit as many notes as possible exactly and moves
+   any others to the nearest comb note, then lists what it changed. Up to 8 bars
+   (128 sixteenths) fit on one turn. From Ableton, export a clip with right-click →
+   *Export MIDI Clip…* or drag the clip to your desktop.
+   Songs also import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
    *Undo* and *Redo* (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z) step back through edits; one drag is one step.
    On a phone the roll uses finger-sized cells and scrolls sideways with the note
    names pinned on the left. In *Tap & scroll* mode (the default on phones) you swipe

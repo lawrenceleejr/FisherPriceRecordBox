@@ -31,8 +31,15 @@
           <button id="clear-song" type="button">Clear</button>
           <button id="del-song" type="button">Delete</button>
           <span class="sep"></span>
-          <button id="import-song" type="button">Import…</button>
-          <button id="export-song" type="button">Export</button>
+          <button id="import-song" type="button" title="MIDI (.mid), .fpr or a Record Box .json library. You can also drop a file on the page.">Import…</button>
+          <details class="menu" id="export-menu">
+            <summary>Export ▾</summary>
+            <div class="menu-items">
+              <button id="export-midi" type="button">MIDI file (.mid) <span class="hint">for Ableton, Logic, GarageBand…</span></button>
+              <button id="export-fpr" type="button">.fpr <span class="hint">for other Fisher-Price record makers</span></button>
+              <button id="export-json" type="button">All songs (.json) <span class="hint">a backup of your library</span></button>
+            </div>
+          </details>
         </div>
         <div class="roll-mode" role="radiogroup" aria-label="Touch mode">
           <span>Touch:</span>
@@ -63,6 +70,7 @@
         </div>
         <div id="roll-host" class="roll-host"></div>
         <p id="roll-warning" class="roll-warning" role="status"></p>
+        <p id="melody-status" class="melody-status" role="status"></p>
         <p class="hint"><span id="roll-how">Click or drag to place pins; drag over pins to erase.</span> Columns are sixteenth notes; the song wraps once around the record (or repeats, if it is shorter than a turn). Each row is one tine of the comb, so only these 16 pitches exist.</p>
         <details class="text-edit">
           <summary>Edit as text</summary>

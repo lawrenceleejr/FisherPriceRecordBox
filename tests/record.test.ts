@@ -213,3 +213,65 @@ describe('nudging and swing', () => {
     expect(positionLabel(4 * 16 + 4 * 4 * 2 + 4 + 2)).toBe('2.3.2 +½');
   });
 });
+
+describe('MIDI', async () => {
+  const { songToMidi, midiToSong, parseMidi, PPQ } = await import('../src/midi');
+  const comb = VINTAGE.notes.map((n) => n.midi);
+
+  /** Hand-build a type-1 SMF with running status, to test reading other tools' files. */
+  function smf(ppq: number, tracks: number[][]): Uint8Array {
+    const b: number[] = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, ppq >> 8, ppq & 0xff];
+    for (const t of tracks) b.push(0x4d, 0x54, 0x72, 0x6b, 0, 0, t.length >> 8, t.length & 0xff, ...t);
+    return new Uint8Array(b);
+  }
+
+  it('round-trips a song, including nudges, through a MIDI file', () => {
+    const s = parseSteps('Round trip', 'C5:1.25 E5+G3:0.75 G5:2 D6:4');
+    const bytes = songToMidi(s, comb, 0.2);
+    const m = parseMidi(bytes);
+    expect(m.ppq).toBe(PPQ);
+    expect(m.trackName).toBe('Round trip');
+    expect(m.tempo).toBe(800000); // 0.2 s per sixteenth = 75 BPM
+    const back = midiToSong(bytes, 'x', comb);
+    expect(back.report).toEqual([]);
+    expect(back.song.name).toBe('Round trip');
+    expect(back.song.notes).toEqual(s.notes);
+    expect(back.song.length).toBe(16); // rounded up to a whole bar
+  });
+
+  it('writes swing as real timing', () => {
+    const s = parseSteps('sw', 'C5:2 D5:2 E5:2 F5:2');
+    s.swing = { unit: 8, amount: 2 };
+    const back = midiToSong(songToMidi(s, comb, 0.2), 'sw', comb).song;
+    expect(back.notes.map((n) => n.t)).toEqual([0, 10, 16, 26]);
+    expect(back.swing).toBeUndefined();
+  });
+
+  it('reads multi-track files with running status and another PPQ', () => {
+    // PPQ 96; track 1 is tempo only; track 2 plays C5 at 0, E5 an eighth later
+    // (running status), then a note-on with velocity 0 as a note-off.
+    const t1 = [0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x00, 0xff, 0x2f, 0x00];
+    const t2 = [0x00, 0x90, 72, 100, 48, 76, 100, 0x00, 72, 0, 0x30, 0x80, 76, 0, 0x00, 0xff, 0x2f, 0x00];
+    const r = midiToSong(smf(96, [t1, t2]), 'Two tracks', comb);
+    expect(r.song.notes).toEqual([{ p: 7, t: 0 }, { p: 9, t: 8 }]);
+    expect(r.song.name).toBe('Two tracks');
+  });
+
+  it('transposes to fit the comb and moves stray notes to the nearest comb note', () => {
+    // A D major arpeggio (D5 F#5 A5) fits exactly 2 semitones down, as C5 E5 G5.
+    const t = [0x00, 0x90, 74, 90, 0x10, 0x80, 74, 0, 0x00, 0x90, 78, 90, 0x10, 0x80, 78, 0, 0x00, 0x90, 81, 90, 0x10, 0x80, 81, 0, 0x00, 0xff, 0x2f, 0x00];
+    const r = midiToSong(smf(16, [t]), 'D major', comb);
+    expect(r.report.join(' ')).toMatch(/down 2 semitones/);
+    expect(r.song.notes.map((n) => n.p)).toEqual([7, 9, 11]);
+    // A chromatic C5 C#5 D5 run: no shift fits all three, so C#5 snaps to a neighbour.
+    const run = [0x00, 0x90, 72, 90, 0x10, 0x80, 72, 0, 0x00, 0x90, 73, 90, 0x10, 0x80, 73, 0, 0x00, 0x90, 74, 90, 0x10, 0x80, 74, 0, 0x00, 0xff, 0x2f, 0x00];
+    const r2 = midiToSong(smf(16, [run]), 'run', comb);
+    expect(r2.report.join(' ')).toMatch(/1 note not on the comb moved to the nearest comb note \(C#5→C5\)/);
+    expect(r2.report.join(' ')).not.toMatch(/Transposed/);
+  });
+
+  it('rejects files that are not MIDI or have no notes', () => {
+    expect(() => midiToSong(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]), 'x', comb)).toThrow(/Not a MIDI file/);
+    expect(() => midiToSong(smf(96, [[0x00, 0xff, 0x2f, 0x00]]), 'x', comb)).toThrow(/no notes/);
+  });
+});
