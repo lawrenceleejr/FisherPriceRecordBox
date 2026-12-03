@@ -115,6 +115,8 @@ svg.roll .notes rect { fill: var(--pin); }
 svg.roll .notes rect { cursor: grab; }
 svg.roll .notes rect.crowd { fill: var(--accent); }
 svg.roll .notes rect.sel { fill: var(--select); }
+svg.roll .notes rect.tight { fill: var(--warn); }
+svg.roll .notes rect.sel.tight { fill: var(--select); stroke: var(--warn); stroke-width: 2; }
 svg.roll .notes rect.sel.crowd { fill: var(--accent); stroke: var(--select); stroke-width: 2; }
 svg.roll .marquee { fill: var(--select); fill-opacity: 0.08; stroke: var(--select); stroke-width: 1; stroke-dasharray: 3 2; }
 svg.roll-overview .ov-notes rect.sel { fill: var(--select); }

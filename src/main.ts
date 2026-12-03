@@ -7,7 +7,7 @@ import { pluck, playLoop, unlockAudio, type Playback } from './audio';
 import { buildRecord, type MeshData } from './geometry';
 import { PianoRoll, type Clip, type RollMode } from './pianoRoll';
 import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides, type Profile } from './profiles';
-import { LAYOUTS, MIN_GAP_MM, sideStats, type Layout, type RecordSpec, type SideSpec } from './record';
+import { LAYOUTS, MIN_GAP_MM, sideStats, tooCloseNotes, type Layout, type RecordSpec, type SideSpec } from './record';
 import { RecordView } from './recordView';
 import {
   cloneSong, crowdedTimes, emptySong, formatSteps, fromFpr, fromLibraryFile, fromSongFile, hasOffGridNotes,
@@ -205,6 +205,7 @@ const roll = new PianoRoll($('#roll-host'), {
   onBegin: () => checkpoint(),
   onSelect: (sel) => renderSelectionBar(sel),
   onCursor: () => renderSelectionBar(),
+  tooClose: (song) => tooCloseNotes(profile(), { song, repeats: repeatsFor(song) }),
 });
 
 // Piano-roll tools: Draw, Select, and (touch screens) Scroll.
@@ -406,13 +407,24 @@ function crowdSummary(song: Song): string | null {
   return `${list}${more}`;
 }
 
+/** How many times a song repeats per turn: from the side it is on, else the default. */
+function repeatsFor(song: Song): number {
+  return state.sides.find((x) => x.songId === song.id)?.repeats ?? defaultRepeats(song.length);
+}
+
 function renderRollWarning(): void {
   const s = editing();
   const summary = crowdSummary(s);
-  $('#roll-warning').textContent = summary
-    ? `More than ${MAX_SIMULTANEOUS} notes at once at ${summary}. The player seems to sound only ` +
-      `${MAX_SIMULTANEOUS} tines together: select one of them and nudge it at least ⅛ step (¼ is safer) for a quick strum.`
-    : '';
+  const tight = tooCloseNotes(profile(), { song: s, repeats: repeatsFor(s) }).size;
+  const lines: string[] = [];
+  if (summary)
+    lines.push(`More than ${MAX_SIMULTANEOUS} notes at once at ${summary}. The player seems to sound only ` +
+      `${MAX_SIMULTANEOUS} tines together: select one of them and nudge it at least ⅛ step (¼ is safer) for a quick strum.`);
+  if (tight)
+    lines.push(`${tight} pin${tight > 1 ? 's' : ''} (amber) come${tight > 1 ? '' : 's'} so soon after the same note that ` +
+      `the two pins all but touch on the disc and will sound as one. At this song length a step is very short on the ` +
+      `record; delete or move ${tight > 1 ? 'them' : 'it'}, or shorten the song.`);
+  $('#roll-warning').textContent = lines.join(' ');
 }
 
 function renderEditor(): void {
@@ -520,7 +532,7 @@ async function importFile(f: File): Promise<void> {
     let imported: Song[];
     let report: string[] = [];
     if (/\.(mid|midi|smf|kar)$/.test(lower)) {
-      const r = midiToSong(new Uint8Array(await f.arrayBuffer()), base, profile().notes.map((n) => n.midi));
+      const r = midiToSong(new Uint8Array(await f.arrayBuffer()), base, profile().notes.map((n) => n.midi), profile().secondsPerRev);
       imported = [r.song];
       report = r.report;
     } else if (lower.endsWith('.json')) {

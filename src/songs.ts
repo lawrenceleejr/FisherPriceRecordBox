@@ -12,7 +12,8 @@ export const NOTE_NAMES = [
   'D5', 'E5', 'F5', 'G5', 'A5', 'B5', 'C6', 'D6',
 ];
 export const NOTE_COUNT = NOTE_NAMES.length;
-export const MAX_STEPS = 128;
+/** Longest song: 16 bars of 4/4 in sixteenths. All of it fits on one turn of the record. */
+export const MAX_STEPS = 256;
 /**
  * Ticks per sixteenth-note step. 1920 divides evenly by 2, 3, 4, 5, 6, 8, 10,
  * 12, 15, 16, 32, 64 and 128, so every nudge size and common fraction is exact.

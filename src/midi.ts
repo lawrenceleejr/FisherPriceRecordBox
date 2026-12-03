@@ -173,8 +173,12 @@ export interface MidiImport {
   report: string[];
 }
 
-/** Turn a MIDI file into a song for the given comb (MIDI numbers low to high). */
-export function midiToSong(bytes: Uint8Array, fallbackName: string, combMidis: number[]): MidiImport {
+/**
+ * Turn a MIDI file into a song for the given comb (MIDI numbers low to high).
+ * With `secondsPerRev`, the report also says how the record's fixed speed
+ * changes the tempo (a whole song always plays in one turn).
+ */
+export function midiToSong(bytes: Uint8Array, fallbackName: string, combMidis: number[], secondsPerRev?: number): MidiImport {
   const m = parseMidi(bytes);
   if (!m.notes.length) throw new Error('The MIDI file has no notes.');
   const report: string[] = [];
@@ -225,18 +229,45 @@ export function midiToSong(bytes: Uint8Array, fallbackName: string, combMidis: n
   const limit = length * TICKS_PER_STEP;
   const dropped = timed.filter((n) => n.t >= limit).length;
   if (dropped)
-    report.push(`${dropped} note${dropped > 1 ? 's' : ''} after bar ${MAX_STEPS / STEPS_PER_BAR} left out: a record holds ${MAX_STEPS} sixteenths (8 bars) per turn.`);
+    report.push(`${dropped} note${dropped > 1 ? 's' : ''} after bar ${MAX_STEPS / STEPS_PER_BAR} left out: a record holds at most ${MAX_STEPS / STEPS_PER_BAR} bars per turn.`);
+
+  // The record turns at a fixed speed, so the song's length sets its tempo.
+  if (secondsPerRev) {
+    const fileBpm = 60e6 / (m.tempo ?? 500000); // MIDI's default is 120 BPM
+    // One sixteenth lasts secondsPerRev / length; a beat is four of them.
+    const recordBpm = (15 * length) / secondsPerRev;
+    const bars = length / STEPS_PER_BAR;
+    const ratio = recordBpm / fileBpm;
+    if (Math.abs(ratio - 1) > 0.03)
+      report.push(
+        `${bars} bar${bars > 1 ? 's' : ''} fill one ${Math.round(secondsPerRev)} s turn of the record, so it plays at about ` +
+        `${Math.round(recordBpm)} BPM (the file is ${Math.round(fileBpm)} BPM, so ${ratio > 1 ? `${ratio.toFixed(1)}× faster` : `${(1 / ratio).toFixed(1)}× slower`}).`,
+      );
+  }
 
   const name = (m.trackName && !/^(track|midi|untitled)\b/i.test(m.trackName) ? m.trackName : fallbackName).slice(0, 60);
   const song = emptySong(name || 'Imported', length);
   song.notes = timed.filter((n) => n.t < limit).map((n) => ({ p: pitchIndex(n.key), t: n.t }));
   const before = song.notes.length;
   normalize(song);
+  // The same tine twice within ⅛ step would be two pins touching on the disc: keep the first.
+  const near = TICKS_PER_STEP / 8;
+  const lastAt = new Map<number, number>();
+  const kept = song.notes.filter((n) => {
+    const prev = lastAt.get(n.p);
+    if (prev !== undefined && n.t - prev < near) return false;
+    lastAt.set(n.p, n.t);
+    return true;
+  });
+  const nearDupes = song.notes.length - kept.length;
+  song.notes = kept;
   if (moved.size) {
     const list = [...moved].map(([k, c]) => (c > 1 ? `${k} ×${c}` : k)).slice(0, 6).join(', ');
     const count = [...moved.values()].reduce((a, b) => a + b, 0);
     report.push(`${count} note${count > 1 ? 's' : ''} not on the comb moved to the nearest comb note (${list}${moved.size > 6 ? ', …' : ''}).`);
   }
-  if (song.notes.length < before) report.push(`${before - song.notes.length} duplicate note${before - song.notes.length > 1 ? 's' : ''} merged.`);
+  const merged = before - song.notes.length;
+  if (merged)
+    report.push(`${merged} repeated note${merged > 1 ? 's' : ''} merged${nearDupes ? ' (the same note again less than ⅛ step later; one pin plays them both)' : ''}.`);
   return { song, report };
 }

@@ -21,7 +21,9 @@ and by default fill the whole revolution: 128 steps = 8 bars of 4/4 at about
 per turn (for example 32 steps × 4).
 
 Recordings suggest the player sounds no more than two tines at the same instant,
-so the editor flags chords of three or more notes in red. To fix one, select a
+so the editor flags chords of three or more notes in red. Pins that come so soon
+after the same note that they all but touch on the disc (common with fast repeated
+notes in long songs) are flagged in amber. To fix one, select a
 note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quick strum.
 
 ## Using it
@@ -61,8 +63,10 @@ note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quic
    are written as real timing. *Import…* (or dropping a file on the page) reads
    `.mid` files back. Times round to the nearest ¼ step. The comb has only 16 pitches,
    so the import transposes the file to fit as many notes as possible exactly and moves
-   any others to the nearest comb note, then lists what it changed. Up to 8 bars
-   (128 sixteenths) fit on one turn. From Ableton, export a clip with right-click →
+   any others to the nearest comb note, then lists what it changed. Up to 16 bars
+   (256 sixteenths) fit on one turn. The record turns at a fixed speed, so a whole
+   song always takes one turn: longer songs play faster (16 bars at about 154 BPM)
+   and the import says by how much. From Ableton, export a clip with right-click →
    *Export MIDI Clip…* or drag the clip to your desktop.
    Songs also import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
    *Undo* and *Redo* (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z) step back through edits; one drag is one step.

@@ -55,6 +55,8 @@ export interface PianoRollOptions {
   onSelect(selected: Note[]): void;
   /** The cursor (where Play starts and Paste lands) moved. */
   onCursor?(tick: number): void;
+  /** Notes to flag as too close to the previous pin on their tine. */
+  tooClose?(song: Song): Set<Note>;
 }
 
 const coarse = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -427,9 +429,11 @@ export class PianoRoll {
         el('line', { class: 'crowd', x1: x + pad, x2: x + this.cellW - pad, y1: rows * this.rowH + 2, y2: rows * this.rowH + 2 }),
       );
     }
+    const tight = this.opts.tooClose?.(s) ?? new Set<Note>();
     for (const n of s.notes) {
       const sounding = soundTick(s, n.t);
       const cls = [
+        tight.has(n) ? 'tight' : '',
         inCrowd(crowded, sounding) ? 'crowd' : '',
         this.selection.has(n) ? 'sel' : '',
         sounding % TICKS_PER_STEP ? 'off' : '',

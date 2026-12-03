@@ -2,7 +2,7 @@
 
 import type { Profile } from './profiles';
 import type { Contour } from './label';
-import { soundingNotes, songTicks, TICKS_PER_STEP, type Song } from './songs';
+import { soundingNotes, soundTick, songTicks, TICKS_PER_STEP, type Note, type Song } from './songs';
 
 export type Layout = 'one-piece' | 'halves' | 'single';
 
@@ -130,6 +130,39 @@ export function sideStats(profile: Profile, side: SideSpec): SideStats | null {
 
 /** Minimum clearance between same-note pins we consider safe for the tine to drop back. */
 export const MIN_GAP_MM = 1.2;
+/** Below this the two pins all but touch and will sound as one note. */
+export const TOO_CLOSE_MM = 0.5;
+
+/**
+ * Pins that come too soon after the previous pin on the same tine (gap under
+ * TOO_CLOSE_MM on the disc), so they will not sound. Returns the later note of
+ * each such pair, as stored in the song.
+ */
+export function tooCloseNotes(profile: Profile, side: SideSpec): Set<Note> {
+  const out = new Set<Note>();
+  const song = side.song;
+  if (!song) return out;
+  const loop = songTicks(song);
+  const total = loop * Math.max(1, side.repeats);
+  const byPitch = new Map<number, { t: number; n: Note }[]>();
+  for (const n of song.notes) {
+    const list = byPitch.get(n.p) ?? [];
+    list.push({ t: soundTick(song, n.t), n });
+    byPitch.set(n.p, list);
+  }
+  for (const [p, list] of byPitch) {
+    if (list.length < 2 || p >= profile.notes.length) continue;
+    list.sort((a, b) => a.t - b.t);
+    const r = profile.notes[p].rIn;
+    list.forEach((cur, i) => {
+      // The pin before, wrapping round the pattern (which repeats round the record).
+      const prevT = i ? list[i - 1].t : list[list.length - 1].t - loop;
+      const gap = (2 * Math.PI * r * (cur.t - prevT)) / total - profile.pinWidth;
+      if (gap < TOO_CLOSE_MM) out.add(cur.n);
+    });
+  }
+  return out;
+}
 
 export interface PartSpec {
   name: string;

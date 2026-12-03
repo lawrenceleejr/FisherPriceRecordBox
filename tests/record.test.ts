@@ -167,6 +167,17 @@ describe('geometry', () => {
   });
 });
 
+describe('pin spacing', async () => {
+  const { tooCloseNotes } = await import('../src/record');
+  it('flags a pin that comes too soon after the same note', () => {
+    const fast = parseSteps('fast', 'G4 G4 .:2', 256); // back-to-back 16ths on G4 at 16 bars per turn
+    expect(tooCloseNotes(VINTAGE, { song: fast, repeats: 1 }).size).toBeGreaterThan(0);
+    const roomy = parseSteps('roomy', 'G4:4', 256); // a G4 every beat
+    expect(tooCloseNotes(VINTAGE, { song: roomy, repeats: 1 }).size).toBe(0);
+    for (const s of songs) expect(tooCloseNotes(VINTAGE, { song: s, repeats: 1 }).size).toBe(0);
+  });
+});
+
 describe('polyphony', () => {
   it('flags more than two notes sounding at the same instant', () => {
     const s = parseSteps('c', 'C5+E5+G5 . C5+E5 .');
@@ -311,6 +322,25 @@ describe('MIDI', async () => {
     const r2 = midiToSong(smf(16, [run]), 'run', comb);
     expect(r2.report.join(' ')).toMatch(/1 note not on the comb moved to the nearest comb note \(C#5→C5\)/);
     expect(r2.report.join(' ')).not.toMatch(/Transposed/);
+  });
+
+  it('imports a 16-bar file whole and says how the record changes its tempo', () => {
+    // 16 bars at PPQ 96, no tempo event (120 BPM): a C5 on every beat.
+    const t: number[] = [];
+    for (let beat = 0; beat < 64; beat++) t.push(0x00, 0x90, 72, 90, 0x60, 0x80, 72, 0);
+    t.push(0x00, 0xff, 0x2f, 0x00);
+    const r = midiToSong(smf(96, [t]), 'long', comb, 25);
+    expect(r.song.length).toBe(256);
+    expect(r.song.notes).toHaveLength(64);
+    expect(r.report.join(' ')).toMatch(/16 bars fill one 25 s turn .* about 154 BPM \(the file is 120 BPM, so 1\.3× faster\)/);
+  });
+
+  it('merges the same note repeated within ⅛ step', () => {
+    // C5 at tick 0 and again 1 tick later (PPQ 96): one pin.
+    const t = [0x00, 0x90, 72, 90, 0x01, 0x90, 72, 90, 0x10, 0x80, 72, 0, 0x00, 0x80, 72, 0, 0x00, 0xff, 0x2f, 0x00];
+    const r = midiToSong(smf(96, [t]), 'dup', comb);
+    expect(r.song.notes).toHaveLength(1);
+    expect(r.report.join(' ')).toMatch(/1 repeated note merged/);
   });
 
   it('rejects files that are not MIDI or have no notes', () => {
