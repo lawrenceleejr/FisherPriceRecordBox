@@ -102,8 +102,8 @@ export const VOICES: Voice[] = [
     // A short, thin plastic-and-tin pluck: modes of a small clamped bar
     // (1, 6.27, 17.55) plus a slightly sharp copy that beats like an
     // out-of-tune tine.
-    partials: [[1, 1, 0.55], [1.006, 0.35, 0.4], [6.27, 0.45, 0.14], [17.55, 0.2, 0.05], [2, 0.12, 0.2]],
-    gain: 1.15,
+    partials: [[1, 1, 0.5], [1.006, 0.35, 0.38], [3, 0.22, 0.18], [6.27, 0.7, 0.16], [17.55, 0.3, 0.05], [2, 0.18, 0.2]],
+    gain: 1.25,
     toy: true,
     click: 0.25,
     detune: 12,
@@ -152,18 +152,18 @@ function toyBody(c: AudioContext, out: AudioNode): AudioNode {
   if (toyIn) return toyIn;
   const hp = c.createBiquadFilter();
   hp.type = 'highpass';
-  hp.frequency.value = 420;
-  hp.Q.value = 0.9;
+  hp.frequency.value = 650;
+  hp.Q.value = 1.1;
   const box = c.createBiquadFilter();
   box.type = 'peaking';
-  box.frequency.value = 1900;
-  box.Q.value = 1.3;
-  box.gain.value = 9;
+  box.frequency.value = 2300;
+  box.Q.value = 1.4;
+  box.gain.value = 11;
   const honk = c.createBiquadFilter();
   honk.type = 'peaking';
-  honk.frequency.value = 3600;
+  honk.frequency.value = 4200;
   honk.Q.value = 2.5;
-  honk.gain.value = 5;
+  honk.gain.value = 6;
   const grit = c.createWaveShaper();
   const curve = new Float32Array(1024);
   for (let i = 0; i < curve.length; i++) {
@@ -174,7 +174,7 @@ function toyBody(c: AudioContext, out: AudioNode): AudioNode {
   grit.oversample = '2x';
   const lp = c.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.value = 6500;
+  lp.frequency.value = 8000;
   hp.connect(box).connect(honk).connect(grit).connect(lp).connect(out);
   toyIn = hp;
   return hp;

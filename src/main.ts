@@ -804,7 +804,8 @@ sideEls.forEach((fig, i) => {
 
 const fmt = (x: number, d = 1) => x.toFixed(d);
 
-const fmtSecs = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${+s.toFixed(1)} s`);
+const fmtSecs = (s: number) =>
+  s >= 60 ? `${Math.floor(s / 60)} min${Math.round(s % 60) ? ` ${Math.round(s % 60)} s` : ''}` : `${+s.toFixed(1)} s`;
 
 /** Time on the record: one turn per side. */
 function renderRecordTime(): void {
