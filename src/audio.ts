@@ -104,7 +104,7 @@ export const VOICES: Voice[] = [
     label: 'Soft',
     // The default: a rounded pluck with a little tin to it, through a light
     // version of the toy body (no grit, no wobble).
-    partials: [[1, 1, 1.25], [5.4, 0.3, 0.22], [15.3, 0.1, 0.07], [2, 0.08, 0.35]],
+    partials: [[1, 1, 1.15], [5.4, 0.5, 0.22], [15.3, 0.18, 0.07], [2, 0.1, 0.35], [3, 0.08, 0.25]],
     gain: 1.15,
     body: 'tin',
     click: 0.05,
@@ -162,13 +162,13 @@ function tinBody(c: AudioContext, out: AudioNode): AudioNode {
   if (tinIn) return tinIn;
   const hp = c.createBiquadFilter();
   hp.type = 'highpass';
-  hp.frequency.value = 380;
-  hp.Q.value = 0.8;
+  hp.frequency.value = 500;
+  hp.Q.value = 0.9;
   const bright = c.createBiquadFilter();
   bright.type = 'peaking';
-  bright.frequency.value = 2600;
+  bright.frequency.value = 2800;
   bright.Q.value = 1.1;
-  bright.gain.value = 6;
+  bright.gain.value = 8;
   const lp = c.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.value = 9000;
