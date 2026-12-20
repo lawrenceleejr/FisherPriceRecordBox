@@ -85,8 +85,11 @@ export interface Voice {
   partials: Partial[];
   /** Overall level, so voices sound about equally loud. */
   gain: number;
-  /** Run through the toy body (small speaker, plastic case, grit). */
-  toy?: boolean;
+  /**
+   * The body it plays through: 'toy' (tiny speaker, boxy plastic case, grit) or
+   * 'tin' (just a small-speaker low cut and a gentle plastic brightness).
+   */
+  body?: 'toy' | 'tin';
   /** Level of the mechanical tick as a pin lifts a tine. */
   click?: number;
   /** Cents of random detune per tine (each tine stays the same, like a cheap comb). */
@@ -97,6 +100,17 @@ export interface Voice {
 
 export const VOICES: Voice[] = [
   {
+    id: 'soft',
+    label: 'Soft',
+    // The default: a rounded pluck with a little tin to it, through a light
+    // version of the toy body (no grit, no wobble).
+    partials: [[1, 1, 1.25], [5.4, 0.3, 0.22], [15.3, 0.1, 0.07], [2, 0.08, 0.35]],
+    gain: 1.15,
+    body: 'tin',
+    click: 0.05,
+    detune: 4,
+  },
+  {
     id: 'toy',
     label: 'Toy record player',
     // A short, thin plastic-and-tin pluck: modes of a small clamped bar
@@ -104,7 +118,7 @@ export const VOICES: Voice[] = [
     // out-of-tune tine.
     partials: [[1, 1, 0.5], [1.006, 0.35, 0.38], [3, 0.22, 0.18], [6.27, 0.7, 0.16], [17.55, 0.3, 0.05], [2, 0.18, 0.2]],
     gain: 1.25,
-    toy: true,
+    body: 'toy',
     click: 0.25,
     detune: 12,
     wow: 7,
@@ -117,12 +131,7 @@ export const VOICES: Voice[] = [
     gain: 0.9,
     click: 0.06,
   },
-  {
-    id: 'soft',
-    label: 'Soft',
-    partials: [[1, 1, 1.6], [5.4, 0.18, 0.25], [15.3, 0.05, 0.08]],
-    gain: 1,
-  },
+
   {
     id: 'pure',
     label: 'Pure tone',
@@ -147,6 +156,27 @@ export function voiceId(): string {
 }
 
 /** The toy body: tiny speaker (no lows), boxy plastic midrange, a little grit. Built once. */
+/** A lighter body: small-speaker low cut and a gentle plastic brightness. Built once. */
+let tinIn: AudioNode | null = null;
+function tinBody(c: AudioContext, out: AudioNode): AudioNode {
+  if (tinIn) return tinIn;
+  const hp = c.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 380;
+  hp.Q.value = 0.8;
+  const bright = c.createBiquadFilter();
+  bright.type = 'peaking';
+  bright.frequency.value = 2600;
+  bright.Q.value = 1.1;
+  bright.gain.value = 6;
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 9000;
+  hp.connect(bright).connect(lp).connect(out);
+  tinIn = hp;
+  return hp;
+}
+
 let toyIn: AudioNode | null = null;
 function toyBody(c: AudioContext, out: AudioNode): AudioNode {
   if (toyIn) return toyIn;
@@ -213,7 +243,7 @@ export function pluck(midi: number, when = 0, gain = 1): void {
   const v = voice;
   const t = Math.max(c.currentTime, when);
   const f = freq(midi);
-  const dest = v.toy ? toyBody(c, out) : out;
+  const dest = v.body === 'toy' ? toyBody(c, out) : v.body === 'tin' ? tinBody(c, out) : out;
   const detune = v.detune ? tineDetune(midi, v.detune) : 0;
   let wow: GainNode | null = null;
   if (v.wow) {

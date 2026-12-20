@@ -315,8 +315,9 @@ function play(what: string, song: Song, sideIndex: number | null): void {
 
 playSongBtn.onclick = () => play('editor', editing(), null);
 
-// Sound for the preview: defaults to a cheap, tinny toy; remembered per device.
-const SOUND_KEY = 'fp-record-box/sound';
+// Sound for the preview: defaults to Soft (rounded, with a little tin); remembered per device.
+// v2: the default changed to Soft, so earlier choices are not carried over.
+const SOUND_KEY = 'fp-record-box/sound/v2';
 const soundSelect = $<HTMLSelectElement>('#sound');
 soundSelect.replaceChildren(...VOICES.map((v) => new Option(v.label, v.id)));
 try { setVoice(localStorage.getItem(SOUND_KEY) ?? VOICES[0].id); } catch { /* storage unavailable */ }

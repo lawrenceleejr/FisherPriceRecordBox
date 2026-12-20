@@ -55,10 +55,10 @@ note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quic
      Duplicate (Ctrl/⌘+D, a copy straight after the selection) work too. The clipboard
      carries across songs. On phones, Copy, Cut and Paste are in the bottom dock.
    *Steps* sets the pattern length. *Play* (or the space bar) previews the tune at
-   the speed the record will turn. *Sound* picks the preview voice: **Toy record
-   player** (the default: short, tinny plucks through a small plastic body, slightly
-   out-of-tune tines and a little motor wobble, close to the real toy), **Music box**
-   (a steel comb with a long ring), **Soft** or **Pure tone**. *Edit as text* takes notes with lengths in
+   the speed the record will turn. *Sound* picks the preview voice: **Soft** (the
+   default: a rounded pluck with a little tin to it), **Toy record player** (short,
+   tinny plucks through a small plastic body, slightly out-of-tune tines and a
+   little motor wobble), **Music box** (a steel comb with a long ring) or **Pure tone**. *Edit as text* takes notes with lengths in
    sixteenths, like `C5:4 E5+C4:2 .:2 G5:1.5` (quarter, eighth, eighth rest, and a
    note one and a half sixteenths long).
    **MIDI:** *Export ▾ → MIDI file* writes a `.mid` (4/4, at the tempo the record
