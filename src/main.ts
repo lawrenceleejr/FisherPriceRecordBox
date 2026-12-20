@@ -449,6 +449,7 @@ function renderEditor(): void {
   songOptions(songSelect, s.id, false);
   songName.value = s.name;
   songLength.value = String(s.length);
+  renderSongTime();
   songText.value = formatSteps(s);
   textError.textContent = '';
   renderSwing(s);
@@ -803,7 +804,40 @@ sideEls.forEach((fig, i) => {
 
 const fmt = (x: number, d = 1) => x.toFixed(d);
 
+const fmtSecs = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${+s.toFixed(1)} s`);
+
+/** Time on the record: one turn per side. */
+function renderRecordTime(): void {
+  const p = profile();
+  const sides = state.layout === 'single' ? 1 : 2;
+  const el = $('#record-time');
+  el.replaceChildren(
+    document.createTextNode(
+      sides === 2
+        ? `Each side plays ${fmtSecs(p.secondsPerRev)} (one turn of the record): ${fmtSecs(p.secondsPerRev * 2)} in all.`
+        : `This single-sided record plays ${fmtSecs(p.secondsPerRev)} (one turn).`,
+    ),
+    Object.assign(document.createElement('span'), {
+      className: 'hint',
+      textContent:
+        `A song always takes exactly one turn, so a longer song plays faster: 8 bars ≈ ${Math.round((15 * 128) / p.secondsPerRev)} BPM, ` +
+        `16 bars ≈ ${Math.round((15 * 256) / p.secondsPerRev)} BPM. ` +
+        'The turn time is an estimate for the vintage player; set Seconds per revolution under Dimensions if yours differs.',
+    }),
+  );
+}
+
+/** How long the song being edited lasts on the record. */
+function renderSongTime(): void {
+  const s = editing();
+  const secs = profile().secondsPerRev / repeatsFor(s);
+  const bpm = Math.round((15 * s.length * repeatsFor(s)) / profile().secondsPerRev);
+  $('#song-time').textContent = `= ${fmtSecs(secs)} on the record, ${bpm} BPM`;
+}
+
 function renderRecord(): void {
+  renderRecordTime();
+  renderSongTime();
   const p = profile();
   const single = state.layout === 'single';
   sideEls.forEach((fig, i) => {
