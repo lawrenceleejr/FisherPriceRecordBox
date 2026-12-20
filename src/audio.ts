@@ -71,29 +71,192 @@ export function unlockAudio(): void {
 
 const freq = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
 
-/** Pluck a comb tine: a bright attack that decays to a near-sine tone. */
+// ------------------------------------------------------------------ voices
+//
+// Each voice is a set of decaying sine partials plus an optional "body": the
+// filters, grit and motor wobble that make a small plastic toy sound cheap.
+
+/** [frequency multiple, amplitude, decay seconds] */
+type Partial = [number, number, number];
+
+export interface Voice {
+  id: string;
+  label: string;
+  partials: Partial[];
+  /** Overall level, so voices sound about equally loud. */
+  gain: number;
+  /** Run through the toy body (small speaker, plastic case, grit). */
+  toy?: boolean;
+  /** Level of the mechanical tick as a pin lifts a tine. */
+  click?: number;
+  /** Cents of random detune per tine (each tine stays the same, like a cheap comb). */
+  detune?: number;
+  /** Cents of slow pitch wobble from an uneven motor. */
+  wow?: number;
+}
+
+export const VOICES: Voice[] = [
+  {
+    id: 'toy',
+    label: 'Toy record player',
+    // A short, thin plastic-and-tin pluck: modes of a small clamped bar
+    // (1, 6.27, 17.55) plus a slightly sharp copy that beats like an
+    // out-of-tune tine.
+    partials: [[1, 1, 0.55], [1.006, 0.35, 0.4], [6.27, 0.45, 0.14], [17.55, 0.2, 0.05], [2, 0.12, 0.2]],
+    gain: 1.15,
+    toy: true,
+    click: 0.25,
+    detune: 12,
+    wow: 7,
+  },
+  {
+    id: 'musicbox',
+    label: 'Music box',
+    // A steel comb on a wooden box: bright attack and a long ring.
+    partials: [[1, 1, 2.6], [5.4, 0.22, 0.5], [15.3, 0.06, 0.15], [2.01, 0.06, 1.2]],
+    gain: 0.9,
+    click: 0.06,
+  },
+  {
+    id: 'soft',
+    label: 'Soft',
+    partials: [[1, 1, 1.6], [5.4, 0.18, 0.25], [15.3, 0.05, 0.08]],
+    gain: 1,
+  },
+  {
+    id: 'pure',
+    label: 'Pure tone',
+    partials: [[1, 1, 1.2]],
+    gain: 0.9,
+  },
+];
+
+let voice: Voice = VOICES[0];
+
+export function setVoice(id: string): void {
+  voice = VOICES.find((v) => v.id === id) ?? VOICES[0];
+}
+
+/** The audio clock (seconds), for scheduling plucks. */
+export function audioTime(): number {
+  return audio().ctx.currentTime;
+}
+
+export function voiceId(): string {
+  return voice.id;
+}
+
+/** The toy body: tiny speaker (no lows), boxy plastic midrange, a little grit. Built once. */
+let toyIn: AudioNode | null = null;
+function toyBody(c: AudioContext, out: AudioNode): AudioNode {
+  if (toyIn) return toyIn;
+  const hp = c.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 420;
+  hp.Q.value = 0.9;
+  const box = c.createBiquadFilter();
+  box.type = 'peaking';
+  box.frequency.value = 1900;
+  box.Q.value = 1.3;
+  box.gain.value = 9;
+  const honk = c.createBiquadFilter();
+  honk.type = 'peaking';
+  honk.frequency.value = 3600;
+  honk.Q.value = 2.5;
+  honk.gain.value = 5;
+  const grit = c.createWaveShaper();
+  const curve = new Float32Array(1024);
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i / (curve.length - 1)) * 2 - 1;
+    curve[i] = Math.tanh(2.2 * x) / Math.tanh(2.2);
+  }
+  grit.curve = curve;
+  grit.oversample = '2x';
+  const lp = c.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 6500;
+  hp.connect(box).connect(honk).connect(grit).connect(lp).connect(out);
+  toyIn = hp;
+  return hp;
+}
+
+/** A slow, shared pitch wobble (in cents) for voices that want one. */
+let wowGain: GainNode | null = null;
+function wowSource(c: AudioContext): GainNode {
+  if (wowGain) return wowGain;
+  const lfo = c.createOscillator();
+  lfo.frequency.value = 0.8;
+  const flutter = c.createOscillator();
+  flutter.frequency.value = 5.3;
+  const fg = c.createGain();
+  fg.gain.value = 0.25;
+  wowGain = c.createGain();
+  wowGain.gain.value = 1;
+  lfo.connect(wowGain);
+  flutter.connect(fg).connect(wowGain);
+  lfo.start();
+  flutter.start();
+  return wowGain;
+}
+
+/** Stable pseudo-random detune for a tine, so each note is consistently a little off. */
+function tineDetune(midi: number, cents: number): number {
+  const x = Math.sin(midi * 12.9898) * 43758.5453;
+  return (x - Math.floor(x) - 0.5) * 2 * cents;
+}
+
+let noise: AudioBuffer | null = null;
+
+/** Pluck a comb tine with the current voice. */
 export function pluck(midi: number, when = 0, gain = 1): void {
-  const { ctx, out } = audio();
-  const t = Math.max(ctx.currentTime, when);
+  const { ctx: c, out } = audio();
+  const v = voice;
+  const t = Math.max(c.currentTime, when);
   const f = freq(midi);
-  // Partials of a clamped steel bar are inharmonic (≈ 1, 5.4, 15.3).
-  const partials: [number, number, number][] = [
-    [1, 1, 1.6],
-    [5.4, 0.18, 0.25],
-    [15.3, 0.05, 0.08],
-  ];
-  for (const [mult, amp, decay] of partials) {
-    if (f * mult > 18000) continue;
-    const osc = ctx.createOscillator();
+  const dest = v.toy ? toyBody(c, out) : out;
+  const detune = v.detune ? tineDetune(midi, v.detune) : 0;
+  let wow: GainNode | null = null;
+  if (v.wow) {
+    wow = c.createGain();
+    wow.gain.value = v.wow;
+    wowSource(c).connect(wow);
+  }
+  const level = gain * v.gain * 0.3;
+  let end = t;
+  for (const [mult, amp, decay] of v.partials) {
+    if (f * mult > 16000) continue;
+    const osc = c.createOscillator();
     osc.type = 'sine';
     osc.frequency.value = f * mult;
-    const g = ctx.createGain();
+    osc.detune.value = detune;
+    if (wow) wow.connect(osc.detune);
+    const g = c.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(amp * gain * 0.3, t + 0.003);
+    g.gain.linearRampToValueAtTime(amp * level, t + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-    osc.connect(g).connect(out);
+    osc.connect(g).connect(dest);
     osc.start(t);
     osc.stop(t + decay + 0.05);
+    end = Math.max(end, t + decay + 0.05);
+  }
+  if (wow) setTimeout(() => wow!.disconnect(), (end - c.currentTime + 0.2) * 1000);
+  // The tick of a pin lifting the tine: a few milliseconds of filtered noise.
+  if (v.click) {
+    if (!noise) {
+      noise = c.createBuffer(1, Math.round(c.sampleRate * 0.02), c.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length / 6));
+    }
+    const src = c.createBufferSource();
+    src.buffer = noise;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2800 + (midi % 7) * 150;
+    bp.Q.value = 1.4;
+    const g = c.createGain();
+    g.gain.value = v.click * gain;
+    src.connect(bp).connect(g).connect(dest);
+    src.start(t);
   }
 }
 

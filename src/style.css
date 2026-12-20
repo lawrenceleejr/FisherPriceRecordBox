@@ -310,3 +310,5 @@ body.phone .menu-items button:last-child { border-bottom: none; }
 .dock:not(.has-pins) .sel-bar > :not(.sel-info):not(.clip),
 .dock:not(.has-pins) .sel-bar .sel-group:not(.clip) { display: none; }
 .dock .sel-bar button[data-step] { white-space: nowrap; font-size: 15px !important; padding: 0 0.15rem; }
+body.phone label.sound { flex: 1 1 60%; }
+body.phone label.sound select { flex: 1; min-width: 0; }

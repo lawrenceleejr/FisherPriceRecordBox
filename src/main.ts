@@ -3,7 +3,7 @@ import fontUrl from '@fontsource/nunito/files/nunito-latin-900-normal.woff?url';
 import { parse as parseFont, type Font } from 'opentype.js';
 import { INITIALS_MAX, labelRaise, layoutLabel, type LabelLayout } from './label';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
-import { pluck, playLoop, unlockAudio, type Playback } from './audio';
+import { audioTime, pluck, playLoop, setVoice, unlockAudio, VOICES, voiceId, type Playback } from './audio';
 import { buildRecord, type MeshData } from './geometry';
 import { PianoRoll, type Clip, type RollMode } from './pianoRoll';
 import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides, type Profile } from './profiles';
@@ -314,6 +314,23 @@ function play(what: string, song: Song, sideIndex: number | null): void {
 }
 
 playSongBtn.onclick = () => play('editor', editing(), null);
+
+// Sound for the preview: defaults to a cheap, tinny toy; remembered per device.
+const SOUND_KEY = 'fp-record-box/sound';
+const soundSelect = $<HTMLSelectElement>('#sound');
+soundSelect.replaceChildren(...VOICES.map((v) => new Option(v.label, v.id)));
+try { setVoice(localStorage.getItem(SOUND_KEY) ?? VOICES[0].id); } catch { /* storage unavailable */ }
+soundSelect.value = voiceId();
+soundSelect.onchange = () => {
+  setVoice(soundSelect.value);
+  try { localStorage.setItem(SOUND_KEY, voiceId()); } catch { /* ignore */ }
+  // A quick taste of the new sound, unless a song is already playing in it.
+  if (!playback) {
+    const notes = profile().notes;
+    const t0 = audioTime() + 0.03;
+    [7, 9, 11, 14].forEach((n, i) => pluck(notes[n].midi, t0 + i * 0.12));
+  }
+};
 document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
     e.preventDefault();
