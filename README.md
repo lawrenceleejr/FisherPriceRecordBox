@@ -54,6 +54,10 @@ note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quic
      cursor past them, so pasting again continues the pattern. Cut (Ctrl/⌘+X) and
      Duplicate (Ctrl/⌘+D, a copy straight after the selection) work too. The clipboard
      carries across songs. On phones, Copy, Cut and Paste are in the bottom dock.
+   **Keys** opens a small keyboard with just the comb's 16 notes in two rows (low
+   notes below, high notes above). It is multitouch on phones, so chords work, and
+   sliding a finger across keys plays a glissando; on a phone it sits in the bottom
+   dock (🎹). On a computer the A–K keys play the low row and Q–I the high row.
    *Steps* sets the pattern length. *Play* (or the space bar) previews the tune at
    the speed the record will turn. *Sound* picks the preview voice: **Soft** (the
    default: a rounded pluck with a little tin to it), **Toy record player** (short,

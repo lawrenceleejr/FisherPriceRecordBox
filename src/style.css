@@ -296,7 +296,7 @@ body.phone .menu-items button:last-child { border-bottom: none; }
 }
 .dock[hidden] { display: none; }
 .dock button { min-height: 2.6rem; padding: 0 0.3rem; }
-.dock-main { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto 1fr; gap: 0.4rem; align-items: center; }
+.dock-main { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto 1fr 1fr; gap: 0.4rem; align-items: center; }
 .dock-main #play-song { font-weight: bold; }
 .dock-main .zoom { display: contents; }
 .dock-main .zoom-level { font-size: 0.8rem; min-width: 2.6rem; }
@@ -315,3 +315,22 @@ body.phone .menu-items button:last-child { border-bottom: none; }
 .dock .sel-bar button[data-step] { white-space: nowrap; font-size: 15px !important; padding: 0 0.15rem; }
 body.phone label.sound { flex: 1 1 60%; }
 body.phone label.sound select { flex: 1; min-width: 0; }
+
+/* ---------------------------------------------------------------- keyboard */
+#kb-toggle.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.kb-host { max-width: 640px; margin: 0 0 0.6rem; }
+.kb-host[hidden] { display: none; }
+.kb {
+  display: flex; flex-direction: column; gap: 6px;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.kb-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.kb-key {
+  height: 52px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+  border: 1px solid var(--hair-strong); border-radius: 6px; background: var(--field);
+  font-size: 0.8rem; color: var(--muted); cursor: pointer; transition: background 0.04s;
+}
+.kb-key.kb-c { color: var(--ink); border-color: var(--muted); }
+.kb-key.down { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+body.phone .kb-host { max-width: none; margin: 0; }
+body.phone .kb-key { height: 60px; font-size: 0.85rem; }

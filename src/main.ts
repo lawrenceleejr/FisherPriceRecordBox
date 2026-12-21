@@ -6,6 +6,7 @@ import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { audioTime, pluck, playLoop, setVoice, unlockAudio, VOICES, voiceId, type Playback } from './audio';
 import { buildRecord, type MeshData } from './geometry';
 import { PianoRoll, type Clip, type RollMode } from './pianoRoll';
+import { Keyboard } from './keyboard';
 import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides, type Profile } from './profiles';
 import { LAYOUTS, MIN_GAP_MM, sideStats, tooCloseNotes, type Layout, type RecordSpec, type SideSpec } from './record';
 import { RecordView } from './recordView';
@@ -1255,6 +1256,42 @@ function renderAll(): void {
   save();
 }
 
+// ------------------------------------------------------------------ keyboard
+//
+// Just the comb's 16 notes, in two rows. Multitouch on phones; on a computer
+// the A–K keys play the low row and Q–I the high row while it is open.
+
+const kbHost = $('#kb-host');
+const kbToggle = $<HTMLButtonElement>('#kb-toggle');
+const keyboard = new Keyboard(NOTE_NAMES.map((name) => ({ name })), (i) => pluck(profile().notes[i].midi));
+kbHost.append(keyboard.el);
+function showKeyboard(open: boolean): void {
+  kbHost.hidden = !open;
+  kbToggle.setAttribute('aria-pressed', String(open));
+  kbToggle.classList.toggle('on', open);
+}
+kbToggle.onclick = () => showKeyboard(kbHost.hidden);
+
+const KEY_MAP: Record<string, number> = {};
+'asdfghjk'.split('').forEach((c, i) => (KEY_MAP[c] = i));
+'qwertyui'.split('').forEach((c, i) => (KEY_MAP[c] = 8 + i));
+const typingKeys = new Set<string>();
+document.addEventListener('keydown', (e) => {
+  if (kbHost.hidden || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+  const i = KEY_MAP[e.key.toLowerCase()];
+  if (i === undefined || typingKeys.has(e.key.toLowerCase())) return;
+  typingKeys.add(e.key.toLowerCase());
+  keyboard.press(i);
+  e.preventDefault();
+});
+document.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (!typingKeys.delete(k)) return;
+  keyboard.release(KEY_MAP[k]);
+});
+
 // ------------------------------------------------------------------ zoom
 
 const ZOOM_KEY = 'fp-record-box/zoom';
@@ -1310,8 +1347,11 @@ function setupPhone(): void {
   label('#undo', '↶');
   label('#redo', '↷');
   label('#sel-snap', 'Snap');
-  main.append($('#play-song'), $('#undo'), $('#redo'), $('#zoom'));
+  label('#kb-toggle', '🎹');
+  main.append($('#play-song'), $('#undo'), $('#redo'), $('#zoom'), $('#kb-toggle'));
   dock.prepend($('#sel-bar'));
+  // The keyboard sits just above Play, under the thumbs.
+  main.before(kbHost);
   dock.hidden = false;
   // Keep the page's last lines clear of the dock.
   new ResizeObserver(() =>

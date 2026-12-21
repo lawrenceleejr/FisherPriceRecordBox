@@ -39,6 +39,7 @@
           <label>on <select id="swing-unit"><option value="8">8ths</option><option value="16">16ths</option></select></label>
           <button id="play-song" class="primary" type="button">Play</button>
           <label class="sound" title="How the preview sounds. Soft has a little tin to it; Toy record player is the full cheap-toy sound.">Sound <select id="sound"></select></label>
+          <button id="kb-toggle" type="button" aria-pressed="false" title="A keyboard with just the music box's notes (computer keys A–K and Q–I play it too)">Keys</button>
           <button id="undo" type="button" title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶ Undo</button>
           <button id="redo" type="button" title="Redo (Shift+Ctrl/⌘+Z)" aria-label="Redo">↷ Redo</button>
           <span class="sep"></span>
@@ -95,6 +96,7 @@
           <span id="zoom-level" class="zoom-level">100%</span>
           <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
         </div>
+        <div id="kb-host" class="kb-host" hidden></div>
         <div id="roll-host" class="roll-host"></div>
         <p id="roll-warning" class="roll-warning" role="status"></p>
         <p id="melody-status" class="melody-status" role="status"></p>
