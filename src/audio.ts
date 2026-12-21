@@ -3,7 +3,39 @@
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 
+/**
+ * Set when the page was hidden (switched app, locked phone, another tab). iOS
+ * suspends audio then and often never really brings the old context back:
+ * it stays 'interrupted', or claims to be 'running' but is silent. So after
+ * the page has been hidden, the next sound starts a fresh context.
+ */
+let stale = false;
+
+/** Drop the current context and everything built on it. */
+function retire(): void {
+  const old = ctx;
+  ctx = null;
+  master = null;
+  tinIn = toyIn = null;
+  wowGain = null;
+  noise = null;
+  if (old && old.state !== 'closed') void old.close().catch(() => {});
+}
+
+if (typeof document !== 'undefined') {
+  const hide = () => {
+    stale = true;
+    mediaUnlocked = false; // re-assert the media audio category on return
+    void ctx?.suspend().catch(() => {});
+  };
+  document.addEventListener('visibilitychange', () => document.hidden && hide());
+  window.addEventListener('pagehide', hide);
+  document.addEventListener('freeze', hide);
+}
+
 function audio(): { ctx: AudioContext; out: GainNode } {
+  if (ctx && (stale || ctx.state === 'closed')) retire();
+  stale = false;
   if (!ctx) {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     ctx = new AC();
@@ -45,7 +77,10 @@ let mediaUnlocked = false;
 
 /** Call from inside a user gesture (tap, click, key press). Safe to call often. */
 export function unlockAudio(): void {
-  if (mediaUnlocked && ctx?.state === 'running') return;
+  // A context iOS left 'interrupted' will not resume; replace it while we are
+  // inside a tap, which is when a new one is allowed to start.
+  if (ctx && (ctx.state as string) === 'interrupted') retire();
+  if (mediaUnlocked && ctx?.state === 'running' && !stale) return;
   try {
     const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
     if (session) session.type = 'playback';

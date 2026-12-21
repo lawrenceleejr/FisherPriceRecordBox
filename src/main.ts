@@ -257,8 +257,15 @@ document.querySelectorAll<HTMLInputElement>('input[name=roll-mode]').forEach((r)
 // ------------------------------------------------------------------ playback
 
 // Phones only let audio start inside a tap; unlock on the first one anywhere.
-for (const type of ['touchend', 'click', 'keydown'] as const)
+// pointerup counts as a tap for audio on iOS, so the very first key press after
+// returning to the page is heard too.
+for (const type of ['touchend', 'pointerup', 'click', 'keydown'] as const)
   document.addEventListener(type, () => unlockAudio(), { capture: true, passive: true });
+// Leaving the page (switching app, locking the phone) stops playback; iOS
+// suspends audio then, and the sound restarts on the next tap.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopPlayback();
+});
 
 let playback: Playback | null = null;
 let playingWhat: string | null = null;
