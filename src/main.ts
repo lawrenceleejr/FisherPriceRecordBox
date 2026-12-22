@@ -699,7 +699,7 @@ function renderSelectionBar(sel: Note[] = roll.selected()): void {
   $('#dock').classList.toggle('has-clip', !!clipboard);
   if (!sel.length) {
     const { p } = roll.keyPosition;
-    selInfo.textContent = `Cursor ${positionLabel(roll.cursor)}${$('svg.roll').matches(':focus-visible') ? ` · ${NOTE_NAMES[p]}` : ''}`;
+    selInfo.textContent = `Cursor ${positionLabel(roll.cursor)}${roll.byKeyboard ? ` · ${NOTE_NAMES[p]}` : ''}`;
     return;
   }
   const s = editing();
@@ -891,7 +891,7 @@ function renderSongTime(): void {
   const s = editing();
   const secs = profile().secondsPerRev / repeatsFor(s);
   const bpm = Math.round((15 * s.length * repeatsFor(s)) / profile().secondsPerRev);
-  $('#song-time').textContent = `${fmtSecs(secs)} on the record · ${bpm} BPM`;
+  $('#song-time').textContent = `${fmtSecs(secs)}${touch && window.innerWidth <= 700 ? '' : ' on the record'} · ${bpm} BPM`;
 }
 
 function renderRecord(): void {

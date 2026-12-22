@@ -143,7 +143,7 @@ button[aria-pressed='true'] { background: var(--ink); color: var(--paper); borde
 .segmented input:checked + span { background: var(--ink); color: var(--paper); }
 .segmented input:focus-visible + span { outline: 2px solid var(--select); outline-offset: 2px; }
 .touch-only { display: none !important; }
-@media (pointer: coarse) { .touch-only { display: flex !important; } }
+@media (pointer: coarse) { .touch-only { display: flex !important; } .mouse-only { display: none; } }
 
 .menu { position: relative; }
 .menu > summary { list-style: none; }
@@ -161,9 +161,10 @@ button[aria-pressed='true'] { background: var(--ink); color: var(--paper); borde
 
 /* ---------------------------------------------------------------- melody */
 .song-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-select.song-title { font: 500 var(--t-l) var(--serif); min-width: 15rem; max-width: 22rem; min-height: 40px; }
+select.song-title { font: 500 var(--t-l) var(--serif); min-width: 13rem; max-width: 20rem; min-height: 40px; }
 #settings-btn { display: none; }
-.song-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.4rem; margin-left: auto; }
+.song-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem; margin-left: auto; }
+@media (max-width: 1230px) { .song-settings { margin-left: 0; } }
 .song-settings label, .swing { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--t-s); color: var(--muted); }
 .swing input { width: 6.5rem; }
 .swing output { width: 3.4rem; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -171,7 +172,8 @@ select.song-title { font: 500 var(--t-l) var(--serif); min-width: 15rem; max-wid
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.9rem; }
 .tools .group { display: inline-flex; align-items: center; gap: 0.25rem; }
 .push { flex: 1; }
-#play-song { min-width: 5.6rem; }
+@media (max-width: 760px) { .tools #kb-toggle .txt { display: none; } }
+.tools #play-song { min-width: 5.6rem; }
 .zoom-level { min-width: 2.8rem; text-align: center; color: var(--muted); font: 500 var(--t-s) var(--sans); font-variant-numeric: tabular-nums; }
 
 /* One line of a fixed height, so selecting a pin never moves the roll. */
@@ -188,7 +190,7 @@ select.song-title { font: 500 var(--t-l) var(--serif); min-width: 15rem; max-wid
 .note { font: 500 var(--t-s) / 1.45 var(--sans); color: var(--muted); margin: 0.6rem 0 0; max-width: 46rem; }
 .note.warn { color: var(--warn); }
 .note:empty { display: none; }
-#roll-how { margin: 0.6rem 0 0; }
+#roll-how { margin: 0.6rem 0 0; max-width: none; }
 .text-edit { margin-top: 0.75rem; }
 .text-edit summary, #dims summary { cursor: pointer; width: max-content; min-height: var(--tap); display: list-item; line-height: var(--tap); }
 .text-edit textarea { display: block; width: 100%; font: 0.85rem / 1.5 ui-monospace, Menlo, Consolas, monospace; padding: 0.5rem 0.6rem; border-radius: var(--r); margin-bottom: 0.5rem; }
@@ -217,7 +219,7 @@ svg.roll .notes rect.sel.crowd { stroke: var(--accent); stroke-width: 2; }
 svg.roll .notes line.crowd { stroke: var(--accent); stroke-width: 2; }
 svg.roll .hover { fill: var(--ink); fill-opacity: 0.09; pointer-events: none; }
 svg.roll .key-cell { fill: none; stroke: var(--select); stroke-width: 2; pointer-events: none; visibility: hidden; }
-svg.roll:focus-visible .key-cell { visibility: visible; }
+svg.roll.by-key .key-cell { visibility: visible; }
 svg.roll .marquee { fill: var(--select); fill-opacity: 0.08; stroke: var(--select); stroke-dasharray: 3 2; }
 svg.roll .playhead { stroke: var(--accent); stroke-width: 1.5; pointer-events: none; }
 svg.roll .cursor { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.75; pointer-events: none; }
@@ -397,6 +399,7 @@ body.phone .menu-items .key { display: none; }
 }
 @media (min-width: 701px) {
   body.phone .song-row { flex-wrap: wrap; }
+  body.phone select.song-title { flex: 0 1 24rem; }
   body.phone .song-settings { flex-basis: 100%; margin: 4px 0 6px; }
 }
 @keyframes sheet-up { from { transform: translateY(100%); } }

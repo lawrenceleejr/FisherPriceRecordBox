@@ -142,6 +142,8 @@ export class PianoRoll {
     this.svg.addEventListener('pointercancel', () => this.cancel());
     this.svg.addEventListener('contextmenu', (e) => e.preventDefault());
     this.svg.addEventListener('pointerleave', () => this.showHover(null));
+    this.svg.addEventListener('focus', () => this.setKeyboard(true));
+    this.svg.addEventListener('blur', () => this.setKeyboard(false));
     this.svg.addEventListener('keydown', (e) => this.key(e));
     this.scroller.addEventListener('scroll', () => {
       if (this.scroller.clientWidth) this.keptScroll = this.scroller.scrollLeft;
@@ -277,8 +279,8 @@ export class PianoRoll {
     const x = (this.cursor / TICKS_PER_STEP) * this.cellW;
     this.cursorLine.setAttribute('x1', String(x));
     this.cursorLine.setAttribute('x2', String(x));
-    // A flag to the right of the line, so it is never cut off at the start.
-    this.cursorMark.setAttribute('d', `M${x},${-this.axisH + 3} h9 l-3.5,4.500 l3.5,4.500 h-9 z`);
+    // A small flag under the bar numbers, right of the line so it is never cut off at the start.
+    this.cursorMark.setAttribute('d', `M${x},-7 h7 l-7,7 z`);
     this.placeKeyCell();
   }
 
@@ -313,6 +315,13 @@ export class PianoRoll {
     return { p: this.keyPitch, tick: Math.floor(this.cursor / TICKS_PER_STEP) * TICKS_PER_STEP };
   }
 
+  /** True while the roll is being used from the keyboard, when its cell is outlined. */
+  byKeyboard = false;
+  private setKeyboard(on: boolean): void {
+    this.byKeyboard = on;
+    this.svg.classList.toggle('by-key', on);
+  }
+
   private key(e: KeyboardEvent): void {
     const s = this.song;
     if (!s || this.selection.size || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -336,6 +345,8 @@ export class PianoRoll {
         this.opts.onChange(s);
       }
     } else return;
+    this.setKeyboard(true);
+    this.opts.onCursor?.(this.cursor);
     this.reveal(this.cursor);
     e.preventDefault();
     e.stopPropagation();
@@ -483,7 +494,7 @@ export class PianoRoll {
       const bar = Math.floor(c / STEPS_PER_BAR) + 1;
       const beat = (c % STEPS_PER_BAR) / STEPS_PER_BEAT + 1;
       if (beat !== 1 && !beatRoom) continue;
-      const t = el('text', { x: c * this.cellW + 3, y: -6, class: beat === 1 ? 'step bar' : 'step' });
+      const t = el('text', { x: c * this.cellW + 3, y: -9, class: beat === 1 ? 'step bar' : 'step' });
       t.textContent = beat === 1 ? String(bar) : `${bar}.${beat}`;
       steps.append(t);
     }
@@ -700,7 +711,9 @@ export class PianoRoll {
     cancelAnimationFrame(this.glide);
     this.showHover(null);
     // Take the focus off any text field, so Delete and the arrows act on the pins.
+    this.setKeyboard(false);
     this.svg.focus({ preventScroll: true });
+    this.setKeyboard(false);
     const s = this.song;
     if (s && this.onRuler(e)) {
       // The ruler places the cursor. With touch in Scroll mode a swipe still scrolls.

@@ -13,7 +13,7 @@ export const LAYOUTS: { id: Layout; label: string; detail: string }[] = [
     detail:
       'A single double-sided disc like the original, printed with side A up and no supports. ' +
       'Side B’s grooves print as short 2 mm bridges, and its title is engraved into the flat back. ' +
-      'If the record rocks on the turntable, add the back recess below (it then needs supports).',
+      'If the record rocks on the turntable, add the back recess under Fit and dimensions (it then needs supports).',
   },
   {
     id: 'halves',

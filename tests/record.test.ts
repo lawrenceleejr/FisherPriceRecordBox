@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { eventsBetween } from '../src/audio';
 import { buildRecord } from '../src/geometry';
 import { applyOverrides, REISSUE, validateProfile, VINTAGE } from '../src/profiles';
 import { MIN_GAP_MM, partsFor, pinsForSide, sideStats, type RecordSpec } from '../src/record';
@@ -179,13 +180,16 @@ describe('pin spacing', async () => {
 });
 
 describe('polyphony', () => {
-  it('flags more than two notes sounding at the same instant', () => {
+  it('flags chords bigger than any on an original disc', () => {
     const s = parseSteps('c', 'C5+E5+G5 . C5+E5 .');
-    expect(crowdedTimes(s)).toEqual([{ t: 0, notes: [7, 9, 11] }]);
+    expect(crowdedTimes(s, 2)).toEqual([{ t: 0, notes: [7, 9, 11] }]);
+    expect(crowdedTimes(s)).toEqual([]);
+    expect(crowdedTimes(parseSteps('six', 'C4+E4+G4+C5+E5+G5 .'))).toEqual([]);
+    expect(crowdedTimes(parseSteps('seven', 'C4+E4+G4+C5+E5+G5+C6 .'))).toHaveLength(1);
     for (const p of presetSongs()) expect(crowdedTimes(p)).toEqual([]);
     // Nudging one note by a quarter step spreads the chord into a strum.
     s.notes.find((n) => n.p === 11)!.t += Q;
-    expect(crowdedTimes(normalize(s))).toEqual([]);
+    expect(crowdedTimes(normalize(s), 2)).toEqual([]);
   });
 });
 
@@ -252,9 +256,9 @@ describe('nudging and swing', () => {
   it('treats notes within ⅛ step as one chord', () => {
     const s = parseSteps('c', 'C5+E5+G5 .');
     s.notes.find((n) => n.p === 11)!.t += TICKS_PER_STEP / 16;
-    expect(crowdedTimes(normalize(s))).toHaveLength(1);
+    expect(crowdedTimes(normalize(s), 2)).toHaveLength(1);
     s.notes.find((n) => n.p === 11)!.t = TICKS_PER_STEP / 8;
-    expect(crowdedTimes(normalize(s))).toHaveLength(0);
+    expect(crowdedTimes(normalize(s), 2)).toHaveLength(0);
   });
 
   it('labels positions as bar.beat.sixteenth with fractions', () => {
@@ -429,5 +433,21 @@ describe('centre labels', async () => {
     let found = false;
     for (let i = 2; i < p.length; i += 3) if (Math.abs(p[i] - top) < 1e-3 && Math.hypot(p[i - 2], p[i - 1]) < VINTAGE.recessD / 2) found = true;
     expect(found).toBe(true);
+  });
+});
+
+describe('loop playback', () => {
+  const events = [{ tick: 0, midi: 60 }, { tick: 6, midi: 64 }];
+  const at = (from: number, to: number, start = 0) => eventsBetween(events, 10, start, from, to).map((e) => [e.tick, e.midi]);
+
+  it('wraps round the loop and starts from the cursor', () => {
+    expect(at(0, 20)).toEqual([[0, 60], [6, 64], [10, 60], [16, 64]]);
+    expect(at(0, 10, 5)).toEqual([[1, 64], [5, 60]]);
+  });
+
+  it('plays every note once however the time is sliced', () => {
+    const sliced: number[][] = [];
+    for (let t = 0; t < 30; t += 0.7) sliced.push(...at(t, t + 0.7));
+    expect(sliced.filter(([t]) => t < 30)).toEqual(at(0, 30));
   });
 });

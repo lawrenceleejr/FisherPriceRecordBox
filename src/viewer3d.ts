@@ -24,9 +24,9 @@ export class Viewer3D {
     this.renderer.domElement.setAttribute('role', 'img');
     host.append(this.renderer.domElement);
     // A low raking light so the pins and lettering cast readable shading.
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8090a8, 1.5));
-    const key = new THREE.DirectionalLight(0xffffff, 2.2);
-    key.position.set(-140, 90, 110);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8090a8, 1.1));
+    const key = new THREE.DirectionalLight(0xffffff, 2.6);
+    key.position.set(-150, 110, 80);
     this.scene.add(key, this.group);
     this.camera.up.set(0, 0, 1);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -93,7 +93,7 @@ export class Viewer3D {
     if (meshes.length !== this.parts) {
       this.parts = meshes.length;
       const fit = Math.max(total / Math.min(1.9, this.camera.aspect || 1), 122);
-      this.camera.position.set(0, -fit * 1.25, fit * 1.85);
+      this.camera.position.set(0, -fit * 0.95, fit * 1.95);
       this.controls.minDistance = 60;
       this.controls.maxDistance = fit * 4;
       this.controls.target.set(0, 0, 0);
