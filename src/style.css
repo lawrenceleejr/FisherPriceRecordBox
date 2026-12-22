@@ -403,6 +403,14 @@ body.phone .menu-items .key { display: none; }
   body.phone select.song-title { flex: 0 1 24rem; }
   body.phone .song-settings { flex-basis: 100%; margin: 4px 0 6px; }
 }
+@media (max-width: 360px) {
+  body.phone .segmented svg { display: none; }
+  body.phone .segmented span { padding: 0 0.55rem; }
+  body.phone .song-settings :is(.sound, .swing) select { min-width: 0; }
+  body.phone .swing { flex-wrap: wrap; }
+  body.phone .swing select { flex: 1 1 100%; }
+  .dock-grid .move-by select { padding: 0 1.4rem 0 0.5rem; }
+}
 @keyframes sheet-up { from { transform: translateY(100%); } }
 
 .dock {
