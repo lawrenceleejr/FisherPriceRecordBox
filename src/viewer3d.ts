@@ -8,7 +8,7 @@ import type { MeshData } from './geometry';
 export class Viewer3D {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(28, 1, 1, 2000);
+  private camera = new THREE.PerspectiveCamera(28, 1, 20, 1500);
   private controls: OrbitControls;
   private group = new THREE.Group();
   private material = new THREE.MeshStandardMaterial({ color: 0x6fa8e8, roughness: 0.55, metalness: 0, vertexColors: true });
@@ -100,6 +100,7 @@ export class Viewer3D {
     });
     // Frame the record when the number of parts changes; otherwise keep the user's view.
     if (meshes.length !== this.parts) {
+      this.flip = this.flipTo = 0;
       this.parts = meshes.length;
       const fit = Math.max(total / Math.min(1.9, this.camera.aspect || 1), 122);
       this.camera.position.set(0, -fit * 0.95, fit * 1.95);

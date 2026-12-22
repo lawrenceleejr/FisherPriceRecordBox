@@ -19,7 +19,7 @@ import {
 import { isTauri, pickFile, saveBytes, saveText } from './platform';
 import { midiToSong, songToMidi } from './midi';
 import { toBinaryStl } from './stl';
-import { askConfirm, askText, hydrateIcons, setIcon, toast } from './ui';
+import { askConfirm, askText, hideToast, hydrateIcons, setIcon, toast } from './ui';
 
 // ------------------------------------------------------------------ state
 
@@ -1161,7 +1161,8 @@ async function refreshPreview(): Promise<void> {
     viewer ??= new Viewer3D(host);
     viewer.show(meshes);
     $('canvas', host).setAttribute('aria-label', `3D view of the record ${baseName()}`);
-    $('#turn-over').hidden = false;
+    // Glued halves are both shown face up; their backs are blank.
+    $('#turn-over').hidden = meshes.length > 1;
     showBuilt(meshes);
   } catch (err) {
     if (id !== refreshId) return;
@@ -1408,6 +1409,7 @@ const tabLinks = [...document.querySelectorAll<HTMLAnchorElement>('#tabs a')];
 function showView(view: View): void {
   if (!touch || document.body.dataset.view === view) return;
   stopPlayback();
+  hideToast();
   document.body.dataset.view = view;
   tabLinks.forEach((a) => (a.hash === `#${view}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   window.scrollTo(0, 0);
