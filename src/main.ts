@@ -2,9 +2,9 @@ import './style.css';
 import fontUrl from '@fontsource/nunito/files/nunito-latin-900-normal.woff?url';
 import { parse as parseFont, type Font } from 'opentype.js';
 import { INITIALS_MAX, labelRaise, layoutLabel, type LabelLayout } from './label';
-import wasmUrl from 'manifold-3d/manifold.wasm?url';
-import { audioTime, pluck, playLoop, setVoice, unlockAudio, VOICES, voiceId, type Playback } from './audio';
-import { buildRecord, type MeshData } from './geometry';
+import { audioTime, pluck, playLoop, setVoice, unlockAudio, VOICES, voiceId, type LoopEvent, type Playback } from './audio';
+import { build } from './builder';
+import type { MeshData } from './geometry';
 import { PianoRoll, type Clip, type RollMode } from './pianoRoll';
 import { Keyboard } from './keyboard';
 import { applyOverrides, profileById, PROFILES, validateProfile, type Overrides, type Profile } from './profiles';
@@ -19,6 +19,7 @@ import {
 import { isTauri, pickFile, saveBytes, saveText } from './platform';
 import { midiToSong, songToMidi } from './midi';
 import { toBinaryStl } from './stl';
+import { askConfirm, askText, hydrateIcons, setIcon, toast } from './ui';
 
 // ------------------------------------------------------------------ state
 
@@ -183,9 +184,12 @@ function recordSpec(): RecordSpec {
 
 // ------------------------------------------------------------------ dom
 
+hydrateIcons();
+/** Touch screens get the app layout: one section at a time, controls at the bottom. */
+const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+
 const $ = <T extends HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 const songSelect = $<HTMLSelectElement>('#song-select');
-const songName = $<HTMLInputElement>('#song-name');
 const songLength = $<HTMLInputElement>('#song-length');
 const songText = $<HTMLTextAreaElement>('#song-text');
 const textError = $<HTMLSpanElement>('#text-error');
@@ -197,6 +201,7 @@ const buildStatus = $<HTMLSpanElement>('#build-status');
 const roll = new PianoRoll($('#roll-host'), {
   onChange: () => {
     songText.value = formatSteps(editing());
+    updatePlayback();
     renderRollWarning();
     invalidate();
     renderRecord();
@@ -206,31 +211,27 @@ const roll = new PianoRoll($('#roll-host'), {
   onBegin: () => checkpoint(),
   onSelect: (sel) => renderSelectionBar(sel),
   onCursor: () => renderSelectionBar(),
+  height: () => rollRoom(),
   tooClose: (song) => tooCloseNotes(profile(), { song, repeats: repeatsFor(song) }),
 });
 
 // Piano-roll tools: Draw, Select, and (touch screens) Scroll.
 const MODE_KEY = 'fp-record-box/roll-mode';
 const rollHow = $('#roll-how');
-const isTouch = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
 function setRollMode(mode: RollMode): void {
-  if (mode === 'tap' && !isTouch()) mode = 'paint';
+  if (mode === 'tap' && !touch) mode = 'paint';
   roll.setMode(mode);
   document.querySelectorAll<HTMLInputElement>('input[name=roll-mode]').forEach((r) => (r.checked = r.value === mode));
-  const touch = isTouch();
-  const where = touch ? 'with the buttons at the bottom' : 'with the bar above or the arrow keys';
   rollHow.textContent =
     mode === 'select'
-      ? (touch
-          ? 'Drag over empty space to select pins with a box; tap pins to add or remove them; double-tap an empty cell to add a pin. '
-          : 'Drag over empty space to select pins with a box (Shift adds to the selection); click empty space to deselect; double-click an empty cell to add a pin. ') +
-        `Drag selected pins to move them all, or nudge them ${where}.`
+      ? touch
+        ? 'Drag a box around pins to select them. Double-tap an empty cell to add one.'
+        : 'Drag a box around pins to select them, then drag them or use the arrow keys. Double-click an empty cell to add one.'
       : mode === 'tap'
-        ? 'Swipe to scroll. Tap an empty cell to add a pin; tap pins to select them, then nudge or delete them with the buttons at the bottom. Drag the strip above to jump; pinch or use − / + to zoom.'
+        ? 'Tap a cell to add a pin. Tap a pin to select it. Swipe to scroll.'
         : touch
-          ? 'Drag across empty cells to add pins; drag a pin to move it. Use Select for a selection box, Scroll to move around.'
-          : 'Click an empty cell to add a pin (drag to add more). Click a pin to select it, Shift-click to add to the selection, ' +
-            'Shift-drag to box-select (or use Select, V), drag to move. Double-click or right-click a pin to delete it.';
+          ? 'Drag across cells to add pins. Drag a pin to move it.'
+          : 'Click a cell to add a pin, drag a pin to move it, double-click to delete it. Click the bar numbers to choose where Play starts.';
 }
 try {
   const saved = localStorage.getItem(MODE_KEY);
@@ -269,13 +270,31 @@ document.addEventListener('visibilitychange', () => {
 
 let playback: Playback | null = null;
 let playingWhat: string | null = null;
+let playingSong: string | null = null;
 
 function stopPlayback(): void {
   playback?.stop();
   playback = null;
   playingWhat = null;
-  playSongBtn.textContent = 'Play';
-  sideEls.forEach((f) => ($('.side-play', f).textContent = 'Play'));
+  playingSong = null;
+  showPlaying(playSongBtn, false);
+  sideEls.forEach((f) => showPlaying($('.side-play', f), false));
+}
+
+function showPlaying(btn: HTMLElement, on: boolean): void {
+  setIcon(btn, on ? 'stop' : 'play');
+  const txt = btn.querySelector('.txt');
+  if (txt) txt.textContent = on ? 'Stop' : 'Play';
+  else btn.setAttribute('aria-label', btn.getAttribute('aria-label')!.replace(/^(Play|Stop)/, on ? 'Stop' : 'Play'));
+}
+
+const loopEvents = (song: Song): LoopEvent[] =>
+  soundingNotes(song).map((n) => ({ tick: n.t, midi: profile().notes[n.p].midi }));
+
+/** Edits are heard while the song plays. */
+function updatePlayback(): void {
+  const song = songById(playingSong);
+  if (song) playback?.update(loopEvents(song));
 }
 
 /** Seconds per step for a song: from the side it is on, else a 64-step revolution. */
@@ -293,32 +312,22 @@ function play(what: string, song: Song, sideIndex: number | null): void {
   const p = profile();
   const repeats = sideIndex === null ? 1 : state.sides[sideIndex].repeats;
   const secs = sideIndex === null ? stepSeconds(song) : p.secondsPerRev / (song.length * repeats);
-  const events = soundingNotes(song).map((n) => ({ tick: n.t, midi: p.notes[n.p].midi }));
   // The editor plays from the cursor; a record side plays from the start of the turn.
   const from = sideIndex === null && song.id === state.editingId ? roll.cursor : 0;
-  playback = playLoop(events, songTicks(song), secs / TICKS_PER_STEP, (t) => {
+  // One clock for the sound, the roll's playhead and the turning record, so they never drift apart.
+  const ticksPerTurn = p.secondsPerRev / (secs / TICKS_PER_STEP);
+  playback = playLoop(loopEvents(song), songTicks(song), secs / TICKS_PER_STEP, (t, played) => {
     if (t < 0) {
       roll.setPlayhead(-1);
       recordViews.forEach((v) => v.setPosition(-1, state.reverse));
       return;
     }
     if (song.id === state.editingId) roll.setPlayhead(t);
+    if (sideIndex !== null) recordViews[sideIndex].setPosition((played / ticksPerTurn) % 1, state.reverse);
   }, from);
-  // The record angle advances continuously regardless of the pattern loop.
-  if (sideIndex !== null) {
-    const t0 = performance.now();
-    const view = recordViews[sideIndex];
-    const tick = () => {
-      if (playingWhat !== what) return view.setPosition(-1, state.reverse);
-      const frac = (((performance.now() - t0) / 1000 - 0.05) / p.secondsPerRev) % 1;
-      view.setPosition(Math.max(0, frac), state.reverse);
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
+  playingSong = song.id;
   playingWhat = what;
-  if (sideIndex === null) playSongBtn.textContent = 'Stop';
-  else $('.side-play', sideEls[sideIndex]).textContent = 'Stop';
+  showPlaying(sideIndex === null ? playSongBtn : $('.side-play', sideEls[sideIndex]), true);
 }
 
 playSongBtn.onclick = () => play('editor', editing(), null);
@@ -341,7 +350,12 @@ soundSelect.onchange = () => {
   }
 };
 document.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
+  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]')) return;
+  const t = e.target as HTMLElement;
+  // Someone moving by keyboard presses the focused control; after a mouse click Space still plays.
+  const control = t.closest?.('button, summary, a, input, select, textarea');
+  const typing = control?.matches('input:not([type=radio], [type=checkbox], [type=range]), textarea, select');
+  if (!typing && !(control && control.matches(':focus-visible'))) {
     e.preventDefault();
     play('editor', editing(), null);
   }
@@ -443,20 +457,17 @@ function renderRollWarning(): void {
   const summary = crowdSummary(s);
   const tight = tooCloseNotes(profile(), { song: s, repeats: repeatsFor(s) }).size;
   const lines: string[] = [];
-  if (summary)
-    lines.push(`More than ${MAX_SIMULTANEOUS} notes at once at ${summary}. The player seems to sound only ` +
-      `${MAX_SIMULTANEOUS} tines together: select one of them and nudge it at least ⅛ step (¼ is safer) for a quick strum.`);
+  if (summary) lines.push(`More than ${MAX_SIMULTANEOUS} notes at once (red) at ${summary}. That is more than on any original disc measured, so some may not sound.`);
   if (tight)
-    lines.push(`${tight} pin${tight > 1 ? 's' : ''} (amber) come${tight > 1 ? '' : 's'} so soon after the same note that ` +
-      `the two pins all but touch on the disc and will sound as one. At this song length a step is very short on the ` +
-      `record; delete or move ${tight > 1 ? 'them' : 'it'}, or shorten the song.`);
+    lines.push(tight > 1
+      ? `${tight} pins (amber) follow the same note too closely and will blur into one. Move or delete them.`
+      : 'One pin (amber) follows the same note too closely and will blur into one. Move or delete it.');
   $('#roll-warning').textContent = lines.join(' ');
 }
 
 function renderEditor(): void {
   const s = editing();
   songOptions(songSelect, s.id, false);
-  songName.value = s.name;
   songLength.value = String(s.length);
   renderSongTime();
   songText.value = formatSteps(s);
@@ -477,45 +488,50 @@ songSelect.onchange = () => {
   renderEditor();
   save();
 };
-// A rename is one undo step per visit to the field.
-let renameCheckpointed = false;
-songName.onfocus = () => (renameCheckpointed = false);
-songName.oninput = () => {
-  if (!renameCheckpointed) {
-    checkpoint();
-    renameCheckpointed = true;
-  }
-  editing().name = songName.value || 'Untitled';
-  [...songSelect.options].find((o) => o.value === state.editingId)!.text = editing().name;
-  renderRecord();
-  save();
-};
+async function renameSong(): Promise<void> {
+  const s = editing();
+  const name = await askText({ title: 'Rename song', value: s.name, ok: 'Rename', label: 'Song name' });
+  if (!name || name === s.name) return;
+  checkpoint();
+  editing().name = name;
+  invalidate();
+  renderAll();
+}
+$<HTMLButtonElement>('#rename-song').onclick = () => void renameSong();
 songLength.onchange = () => {
   const n = parseInt(songLength.value, 10);
-  if (!Number.isFinite(n)) return;
+  if (!Number.isFinite(n)) return void (songLength.value = String(editing().length));
   stopPlayback();
+  const before = pinCount(editing());
   checkpoint();
   const next = resize(editing(), n);
   replaceSong(next);
+  const lost = before - pinCount(next);
+  if (lost > 0) toast(`${lost} pin${lost > 1 ? 's' : ''} past the new end removed.`, { label: 'Undo', run: undo });
   renderEditor();
   invalidate();
   renderRecord();
   save();
 };
 $<HTMLButtonElement>('#new-song').onclick = () => {
+  stopPlayback();
   checkpoint();
+  melodyStatus.textContent = '';
   const s = emptySong(`Song ${state.songs.length + 1}`, STEPS_PER_REV);
   state.songs.push(s);
   state.editingId = s.id;
   renderAll();
+  toast(`“${s.name}” is ready for pins.`, { label: 'Name it', run: () => void renameSong() });
 };
 $<HTMLButtonElement>('#dup-song').onclick = () => {
   checkpoint();
+  stopPlayback();
   const src = editing();
   const s = cloneSong(src, { id: newId(), name: `${src.name} (copy)` });
   state.songs.splice(state.songs.indexOf(src) + 1, 0, s);
   state.editingId = s.id;
   renderAll();
+  toast(`Now editing “${s.name}”.`);
 };
 $<HTMLButtonElement>('#clear-song').onclick = () => {
   const s = editing();
@@ -524,10 +540,12 @@ $<HTMLButtonElement>('#clear-song').onclick = () => {
   s.notes = [];
   invalidate();
   renderAll();
+  updatePlayback();
+  toast('All pins removed.', { label: 'Undo', run: undo });
 };
 $<HTMLButtonElement>('#del-song').onclick = () => {
   const s = editing();
-  if (state.songs.length === 1) return alert('Keep at least one song.');
+  if (state.songs.length === 1) return toast('This is your only song. Add another before deleting it.');
   stopPlayback();
   checkpoint();
   state.songs = state.songs.filter((x) => x !== s);
@@ -537,10 +555,12 @@ $<HTMLButtonElement>('#del-song').onclick = () => {
   state.editingId = state.songs[0].id;
   invalidate();
   renderAll();
+  toast(`“${s.name}” deleted.`, { label: 'Undo', run: undo });
 };
 $<HTMLButtonElement>('#apply-text').onclick = () => {
   try {
     const parsed = parseSteps(editing().name, songText.value);
+    stopPlayback();
     checkpoint();
     replaceSong({ ...parsed, id: state.editingId, swing: editing().swing });
     invalidate();
@@ -574,10 +594,12 @@ async function importFile(f: File): Promise<void> {
     invalidate();
     renderAll();
     const what = imported.length > 1 ? `${imported.length} songs` : `“${imported[0].name}”`;
-    melodyStatus.textContent = `Imported ${what}. ${report.join(' ')}`.trim();
+    showView('melody');
+    melodyStatus.textContent = report.join(' ');
+    toast(`Imported ${what}.`, { label: 'Undo', run: () => { melodyStatus.textContent = ''; undo(); } });
   } catch (err) {
     melodyStatus.textContent = '';
-    alert(`Could not import ${f.name}: ${(err as Error).message}`);
+    toast(`Could not import ${f.name}: ${(err as Error).message}`, undefined, 'error');
   }
 }
 
@@ -603,51 +625,81 @@ document.addEventListener('drop', (e) => {
   void importFile(f);
 });
 
-const exportMenu = $<HTMLDetailsElement>('#export-menu');
+// The ⋯ menu, and on phones the song settings, close on a choice, a tap outside or Escape.
 const songMenu = $<HTMLDetailsElement>('#song-menu');
-const closeExportMenu = () => {
-  exportMenu.open = false;
+const settings = $('#song-settings');
+const settingsBtn = $<HTMLButtonElement>('#settings-btn');
+const scrim = $('#scrim');
+function closeSheets(): void {
   songMenu.open = false;
+  settings.classList.remove('open');
+  settingsBtn.setAttribute('aria-expanded', 'false');
+  scrim.hidden = true;
+}
+songMenu.addEventListener('toggle', () => {
+  if (touch) scrim.hidden = !songMenu.open && !settings.classList.contains('open');
+});
+settingsBtn.onclick = () => {
+  closeSheets();
+  settings.classList.add('open');
+  settingsBtn.setAttribute('aria-expanded', 'true');
+  scrim.hidden = false;
 };
+scrim.onclick = closeSheets;
 document.addEventListener('click', (e) => {
-  for (const m of [exportMenu, songMenu]) if (m.open && !m.contains(e.target as Node)) m.open = false;
+  if (songMenu.open && !songMenu.contains(e.target as Node)) songMenu.open = false;
 });
-// Song actions close the phone menu once chosen.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || (!songMenu.open && scrim.hidden)) return;
+  const back = songMenu.open ? $('summary', songMenu) : settingsBtn;
+  closeSheets();
+  back.focus();
+  e.stopImmediatePropagation();
+});
 $('#song-menu-items').addEventListener('click', (e) => {
-  if ((e.target as HTMLElement).closest('button')) songMenu.open = false;
+  if ((e.target as HTMLElement).closest('button')) closeSheets();
 });
+
+const help = $<HTMLDialogElement>('#help');
+const showHelp = () => {
+  help.showModal();
+  help.scrollTop = 0;
+};
+$<HTMLButtonElement>('#help-btn').onclick = showHelp;
+$<HTMLButtonElement>('#help-btn-menu').onclick = showHelp;
+$<HTMLButtonElement>('.help-close').onclick = () => help.close();
+help.addEventListener('click', (e) => e.target === help && help.close());
+
 $<HTMLButtonElement>('#export-midi').onclick = async () => {
-  closeExportMenu();
   const s = editing();
   await saveBytes(`${s.name}.mid`, songToMidi(s, profile().notes.map((n) => n.midi), stepSeconds(s)), 'audio/midi');
 };
 $<HTMLButtonElement>('#export-fpr').onclick = async () => {
-  closeExportMenu();
   const s = editing();
-  if (hasOffGridNotes(s) && !confirm('.fpr files only hold whole steps, so swing and nudged notes will be rounded to the nearest step. Continue?')) return;
+  if (hasOffGridNotes(s) && !(await askConfirm({ title: 'Round to whole steps?', message: 'An .fpr file only holds whole steps, so swing and nudged pins will move to the nearest one. Your song here stays as it is.', ok: 'Export' }))) return;
   await saveText(`${s.name}.fpr`, toFpr(s));
 };
 $<HTMLButtonElement>('#export-json').onclick = async () => {
-  closeExportMenu();
   await saveText('record-box-songs.json', JSON.stringify(toLibraryFile(state.songs), null, 1), 'application/json');
 };
 
 // ------------------------------------------------------------------ selection & nudging
 
 const selInfo = $('#sel-info');
-const selButtons = [...document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-step], #sel-bar button[data-dp], #sel-snap, #sel-delete, #sel-none, #sel-copy, #sel-cut')];
-
 /** Copied pins, kept across songs for this visit. */
 let clipboard: Clip | null = null;
 
 function renderSelectionBar(sel: Note[] = roll.selected()): void {
-  selButtons.forEach((b) => (b.disabled = !sel.length));
-  $<HTMLButtonElement>('#sel-paste').disabled = !clipboard;
-  // On phones the dock shows these controls while pins are selected or there is something to paste.
-  $('#dock').classList.toggle('has-sel', sel.length > 0 || !!clipboard);
+  // The controls appear only when there is something for them to act on.
+  document.querySelectorAll<HTMLElement>('#sel-bar .for-sel').forEach((b) => (b.hidden = !sel.length));
+  const paste = $<HTMLButtonElement>('#sel-paste');
+  paste.hidden = !clipboard && !sel.length;
+  paste.disabled = !clipboard;
   $('#dock').classList.toggle('has-pins', sel.length > 0);
+  $('#dock').classList.toggle('has-clip', !!clipboard);
   if (!sel.length) {
-    selInfo.textContent = `Cursor at ${positionLabel(roll.cursor)}`;
+    const { p } = roll.keyPosition;
+    selInfo.textContent = `Cursor ${positionLabel(roll.cursor)}${$('svg.roll').matches(':focus-visible') ? ` · ${NOTE_NAMES[p]}` : ''}`;
     return;
   }
   const s = editing();
@@ -658,7 +710,7 @@ function renderSelectionBar(sel: Note[] = roll.selected()): void {
     // Off the grid: say how far, in milliseconds at the record's speed.
     const off = t % TICKS_PER_STEP;
     const ms = off ? Math.round((off / TICKS_PER_STEP) * stepSeconds(s) * 1000) : 0;
-    selInfo.textContent = `${NOTE_NAMES[n.p]} at ${positionLabel(t)}${off ? ` (${ms} ms late)` : ''}`;
+    selInfo.textContent = `${NOTE_NAMES[n.p]} at ${positionLabel(t)}${off ? ` +${ms} ms` : ''}`;
   } else {
     selInfo.textContent = `${sel.length} pins selected`;
   }
@@ -668,9 +720,11 @@ function renderSelectionBar(sel: Note[] = roll.selected()): void {
 /** Nudge sizes in ticks. */
 const FINE = TICKS_PER_STEP / 32;
 const FINEST = TICKS_PER_STEP / 128;
-document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-step], #sel-bar button[data-dp]').forEach((b) => {
-  b.onclick = () =>
-    roll.moveSelection(Math.round(Number(b.dataset.step ?? 0) * TICKS_PER_STEP), Number(b.dataset.dp ?? 0));
+// "Move by" sets both what the arrows do and what a dragged pin snaps to.
+const snapSelect = $<HTMLSelectElement>('#snap');
+snapSelect.onchange = () => (roll.snap = Math.round(Number(snapSelect.value) * TICKS_PER_STEP));
+document.querySelectorAll<HTMLButtonElement>('#sel-bar button[data-dir], #sel-bar button[data-dp]').forEach((b) => {
+  b.onclick = () => roll.moveSelection(Number(b.dataset.dir ?? 0) * roll.snap, Number(b.dataset.dp ?? 0));
 });
 $<HTMLButtonElement>('#sel-snap').onclick = () => roll.snapSelection();
 $<HTMLButtonElement>('#sel-delete').onclick = () => roll.deleteSelection();
@@ -681,21 +735,17 @@ function copyPins(cut: boolean): void {
   const clip = cut ? roll.cut() : roll.copy();
   if (!clip) return;
   clipboard = clip;
-  const beats = clip.span / (TICKS_PER_STEP * STEPS_PER_BEAT);
-  melodyStatus.textContent = `${cut ? 'Cut' : 'Copied'} ${clip.notes.length} pin${clip.notes.length > 1 ? 's' : ''} (${beats} beat${beats > 1 ? 's' : ''}). Place the cursor on the ruler and paste.`;
+  toast(`${clip.notes.length} pin${clip.notes.length > 1 ? 's' : ''} ${cut ? 'cut' : 'copied'}. ${touch ? 'Tap' : 'Click'} the bar numbers to choose where to paste.`);
   renderSelectionBar();
 }
 function pastePins(): void {
   if (!clipboard) return;
   roll.paste(clipboard);
-  melodyStatus.textContent = `Pasted; the cursor moved on to ${positionLabel(roll.cursor)}, so paste again to continue.`;
+  toast(`Pasted. Paste again to continue at ${positionLabel(roll.cursor)}.`);
 }
 $<HTMLButtonElement>('#sel-copy').onclick = () => copyPins(false);
 $<HTMLButtonElement>('#sel-cut').onclick = () => copyPins(true);
 $<HTMLButtonElement>('#sel-paste').onclick = pastePins;
-const snapSelect = $<HTMLSelectElement>('#snap');
-// "off" (0) drags freely, one tick at a time.
-snapSelect.onchange = () => (roll.snap = Math.max(1, Math.round(Number(snapSelect.value) * TICKS_PER_STEP)));
 
 document.addEventListener('keydown', (e) => {
   const t = e.target;
@@ -766,13 +816,15 @@ function applySwing(): void {
   s.swing = swingFromPercent(unit, pct);
   showSwingValue(pct);
   roll.setSong(s);
+  updatePlayback();
   invalidate();
   renderRecord();
 }
 swingSlider.oninput = applySwing;
 swingSlider.onchange = () => {
   swingCheckpointed = false;
-  renderEditor();
+  songText.value = formatSteps(editing());
+  renderRollWarning();
   save();
 };
 swingUnit.onchange = () => {
@@ -797,7 +849,7 @@ sideEls.forEach((fig, i) => {
   };
   reps.onchange = () => {
     const n = parseInt(reps.value, 10);
-    if (!Number.isFinite(n) || n < 1) return;
+    if (!Number.isFinite(n) || n < 1) return void (reps.value = String(state.sides[i].repeats));
     stopPlayback();
     checkpoint();
     state.sides[i].repeats = Math.min(16, n);
@@ -824,15 +876,12 @@ function renderRecordTime(): void {
   el.replaceChildren(
     document.createTextNode(
       sides === 2
-        ? `Each side plays ${fmtSecs(p.secondsPerRev)} (one turn of the record): ${fmtSecs(p.secondsPerRev * 2)} in all.`
-        : `This single-sided record plays ${fmtSecs(p.secondsPerRev)} (one turn).`,
+        ? `Each side is one turn of the record: ${fmtSecs(p.secondsPerRev)} a side, ${fmtSecs(p.secondsPerRev * 2)} in all.`
+        : `This single-sided record is one turn: ${fmtSecs(p.secondsPerRev)}.`,
     ),
     Object.assign(document.createElement('span'), {
       className: 'hint',
-      textContent:
-        `A song always takes exactly one turn, so a longer song plays faster: 8 bars ≈ ${Math.round((15 * 128) / p.secondsPerRev)} BPM, ` +
-        `16 bars ≈ ${Math.round((15 * 256) / p.secondsPerRev)} BPM. ` +
-        'The turn time is an estimate for the vintage player; set Seconds per revolution under Dimensions if yours differs.',
+      textContent: `A song always fills the turn, so 8 bars play at about ${Math.round((15 * 128) / p.secondsPerRev)} BPM and 16 bars at ${Math.round((15 * 256) / p.secondsPerRev)}.`,
     }),
   );
 }
@@ -842,7 +891,7 @@ function renderSongTime(): void {
   const s = editing();
   const secs = profile().secondsPerRev / repeatsFor(s);
   const bpm = Math.round((15 * s.length * repeatsFor(s)) / profile().secondsPerRev);
-  $('#song-time').textContent = `= ${fmtSecs(secs)} on the record, ${bpm} BPM`;
+  $('#song-time').textContent = `${fmtSecs(secs)} on the record · ${bpm} BPM`;
 }
 
 function renderRecord(): void {
@@ -858,21 +907,19 @@ function renderRecord(): void {
     const disabled = single && i === 1;
     fig.classList.toggle('disabled', disabled);
     $<HTMLSelectElement>('.side-song', fig).disabled = disabled;
+    $<HTMLInputElement>('.side-repeats', fig).disabled = disabled;
+    $<HTMLButtonElement>('.side-play', fig).disabled = disabled || !side.song;
     const title = `${i ? 'B' : 'A'} · ${side.song?.name ?? 'blank'}`;
     recordViews[i].draw(p, disabled ? { song: null, repeats: 1 } : side, disabled ? 'B · flat back' : title, state.reverse);
     const stats = sideStats(p, side);
     const out = $<HTMLParagraphElement>('.stats', fig);
     if (!stats || disabled) {
-      out.textContent = disabled ? 'Single-sided record: the back is flat.' : 'No song: grooves only, silent.';
+      out.textContent = disabled ? 'Flat back (single-sided print)' : 'Blank: grooves only';
       return;
     }
-    const tight = stats.tightestNote >= 0
-      ? ` Closest repeated note: ${fmt(stats.tightestGap)} mm (${NOTE_NAMES[stats.tightestNote]}).`
-      : '';
     out.textContent =
-      `${stats.pins} pins on ${stats.steps} steps. ` +
-      `${Math.round(60 / (stats.secondsPerStep * STEPS_PER_BEAT))} quarter notes per minute (${fmt(stats.secondsPerStep, 2)} s per 16th); ` +
-      `the tune ${st.repeats > 1 ? `loops every ${fmt(stats.secondsPerLoop)} s` : `takes one ${fmt(stats.secondsPerLoop)} s turn`}.` + tight;
+      `${stats.pins} pins · ${Math.round(60 / (stats.secondsPerStep * STEPS_PER_BEAT))} BPM · ` +
+      (st.repeats > 1 ? `${fmtSecs(stats.secondsPerLoop)} × ${st.repeats}` : fmtSecs(stats.secondsPerLoop));
   });
   renderWarnings();
 }
@@ -1029,7 +1076,7 @@ function renderWarnings(): void {
     const song = sideSpec(i).song;
     const crowd = song && crowdSummary(song);
     if (crowd)
-      items.push(['warn', `Side ${i ? 'B' : 'A'}: more than ${MAX_SIMULTANEOUS} notes at once at ${crowd}. The player seems to sound only ${MAX_SIMULTANEOUS} together; nudge one note over a step.`]);
+      items.push(['warn', `Side ${i ? 'B' : 'A'}: more than ${MAX_SIMULTANEOUS} notes at once at ${crowd}. Some may not sound.`]);
     if (st && st.pins === 0) items.push(['info', `Side ${i ? 'B' : 'A'} has no pins and will be silent.`]);
   });
   if (state.labels) {
@@ -1042,10 +1089,12 @@ function renderWarnings(): void {
     if (labelRaise(p) <= 0.15)
       items.push(['info', 'The label recess is too shallow for raised lettering, so the titles are left off.']);
     else if (state.layout === 'one-piece' && !state.bottomRecess)
-      items.push(['info', 'Side B faces the print bed, so its title is engraved into the flat back instead of standing proud. It prints cleanly with no supports.']);
+      items.push(['info', 'Side B faces the bed, so its title is engraved rather than raised. No supports needed.']);
   }
   if (state.layout === 'one-piece' && state.bottomRecess)
     items.push(['info', `The back recess is a ${fmt(p.recessD, 0)} mm overhang when printed: enable supports for that area.`]);
+  const rank = ['error', 'warn', 'info'];
+  items.sort((a, b) => rank.indexOf(a[0]) - rank.indexOf(b[0]));
   const ul = $('#warnings');
   ul.replaceChildren(
     ...items.map(([cls, text]) => Object.assign(document.createElement('li'), { className: cls, textContent: text })),
@@ -1054,26 +1103,14 @@ function renderWarnings(): void {
 
 // ------------------------------------------------------------------ build & export
 
-let cache: { key: string; meshes: MeshData[] } | null = null;
 let viewer: import('./viewer3d').Viewer3D | null = null;
+let previewVisible = false;
+let previewTimer = 0;
 
+/** The record changed: redraw the 3D view shortly, if it is on screen. */
 function invalidate(): void {
-  cache = null;
-  if (viewer) void refreshPreview();
-}
-
-async function build(): Promise<MeshData[]> {
-  const spec = recordSpec();
-  const key = JSON.stringify(spec);
-  if (cache?.key === key) return cache.meshes;
-  buildStatus.textContent = 'Building…';
-  await new Promise((r) => setTimeout(r, 20));
-  const t0 = performance.now();
-  const meshes = await buildRecord(spec, wasmUrl);
-  const tris = meshes.reduce((n, m) => n + m.indices.length / 3, 0);
-  buildStatus.textContent = `${meshes.length} part${meshes.length > 1 ? 's' : ''}, ${tris.toLocaleString()} triangles, built in ${Math.round(performance.now() - t0)} ms.`;
-  cache = { key, meshes };
-  return meshes;
+  clearTimeout(previewTimer);
+  if (previewVisible) previewTimer = window.setTimeout(() => void refreshPreview(), 350);
 }
 
 function baseName(): string {
@@ -1082,46 +1119,61 @@ function baseName(): string {
   return b ? `${a} + ${b}` : a;
 }
 
-$<HTMLButtonElement>('#export-stl').onclick = async () => {
+const exportBtn = $<HTMLButtonElement>('#export-stl');
+exportBtn.onclick = async () => {
   const errs = validateProfile(profile());
-  if (errs.length && !confirm(`The dimensions have problems:\n\n${errs.join('\n')}\n\nExport anyway?`)) return;
+  if (errs.length && !(await askConfirm({ title: 'Export anyway?', message: `The dimensions have problems: ${errs.join(' ')}`, ok: 'Export anyway' }))) return;
+  exportBtn.disabled = true;
+  buildStatus.textContent = 'Building…';
   try {
-    const meshes = await build();
+    const name = baseName();
+    const meshes = await build(recordSpec());
+    let saved = 0;
     for (const m of meshes) {
-      const name = meshes.length > 1 ? `${baseName()} (${m.name}).stl` : `${baseName()}.stl`;
-      const ok = await saveBytes(name, toBinaryStl(m), 'model/stl');
+      const ok = await saveBytes(meshes.length > 1 ? `${name} (${m.name}).stl` : `${name}.stl`, toBinaryStl(m), 'model/stl');
       if (!ok) break;
+      saved++;
     }
+    showBuilt(meshes);
+    if (saved) toast(saved > 1 ? `${saved} STL files saved. Print both, flat side down.` : 'STL saved. Open it in your slicer, flat on the bed.');
   } catch (err) {
     buildStatus.textContent = `Build failed: ${(err as Error).message}`;
+  } finally {
+    exportBtn.disabled = false;
   }
 };
 
-async function refreshPreview(): Promise<void> {
-  if (!viewer) return;
-  try {
-    viewer.show(await build());
-  } catch (err) {
-    buildStatus.textContent = `Build failed: ${(err as Error).message}`;
-  }
+function showBuilt(meshes: MeshData[]): void {
+  const p = profile();
+  const parts = meshes.length > 1 ? `${meshes.length} parts, ` : '';
+  buildStatus.textContent = `${parts}${fmt(p.diameter)} mm across, ${fmt(p.thickness)} mm thick`;
 }
 
-$<HTMLButtonElement>('#preview-3d').onclick = async (e) => {
-  const btn = e.currentTarget as HTMLButtonElement;
+// The 3D view starts when it first comes on screen, and only follows changes while it is there.
+let refreshId = 0;
+async function refreshPreview(): Promise<void> {
+  const id = ++refreshId;
   const host = $('#viewer-host');
-  if (viewer) {
-    viewer.dispose();
-    viewer = null;
-    host.hidden = true;
-    btn.textContent = '3D preview';
-    return;
+  try {
+    const spec = recordSpec();
+    const [{ Viewer3D }, meshes] = await Promise.all([import('./viewer3d'), build(spec)]);
+    if (id !== refreshId) return;
+    viewer ??= new Viewer3D(host);
+    viewer.show(meshes);
+    $('canvas', host).setAttribute('aria-label', `3D view of the record ${baseName()}`);
+    $('#turn-over').hidden = false;
+    showBuilt(meshes);
+  } catch (err) {
+    if (id !== refreshId) return;
+    buildStatus.textContent = viewer ? `Build failed: ${(err as Error).message}` : 'The 3D view is not available here; the download still works.';
+    if (!viewer) $('#viewer').hidden = true;
   }
-  host.hidden = false;
-  btn.textContent = 'Hide 3D preview';
-  const { Viewer3D } = await import('./viewer3d');
-  viewer = new Viewer3D(host);
-  await refreshPreview();
-};
+}
+$<HTMLButtonElement>('#turn-over').onclick = () => viewer?.turnOver();
+new IntersectionObserver(([e]) => {
+  previewVisible = e.isIntersecting;
+  if (previewVisible) invalidate();
+}).observe($('#viewer'));
 
 // ------------------------------------------------------------------ saved records
 
@@ -1135,6 +1187,8 @@ interface SavedRecord {
   layout: Layout;
   bottomRecess: boolean;
   reverse: boolean;
+  labels?: boolean;
+  initials?: string;
 }
 
 const RECORDS_KEY = 'fp-record-box/records/v1';
@@ -1177,11 +1231,14 @@ function currentRecord(name: string): SavedRecord {
     layout: state.layout,
     bottomRecess: state.bottomRecess,
     reverse: state.reverse,
+    labels: state.labels,
+    initials: state.initials,
   };
 }
 
 function loadRecord(r: SavedRecord): void {
   stopPlayback();
+  const { profileId, overrides, layout, bottomRecess, reverse, labels, initials } = state;
   checkpoint();
   r.sides.forEach((side, i) => {
     let id: string | null = null;
@@ -1201,55 +1258,74 @@ function loadRecord(r: SavedRecord): void {
   state.layout = r.layout;
   state.bottomRecess = r.bottomRecess;
   state.reverse = r.reverse;
+  state.labels = r.labels ?? state.labels;
+  state.initials = r.initials ?? state.initials;
   if (state.sides[0].songId) state.editingId = state.sides[0].songId;
   invalidate();
   renderAll();
+  toast(`“${r.name}” loaded.`, {
+    label: 'Undo',
+    run: () => {
+      Object.assign(state, { profileId, overrides, layout, bottomRecess, reverse, labels, initials });
+      undo();
+    },
+  });
 }
 
 function renderShelf(): void {
-  const ul = $('#shelf');
-  ul.replaceChildren(
-    ...shelf.map((r) => {
+  $('#shelf-empty').hidden = shelf.length > 0;
+  $('#shelf').replaceChildren(
+    ...shelf.map((r, i) => {
       const li = document.createElement('li');
-      const thumb = Object.assign(document.createElement('button'), {
-        type: 'button', className: 'thumb', title: `Load “${r.name}”`,
-      });
-      const p = applyOverrides(profileById(r.profileId), r.overrides);
-      const a = r.sides[0]?.song;
-      new RecordView(thumb).draw(p, { song: a ? fileToSong(a) : null, repeats: r.sides[0]?.repeats ?? 1 }, '', r.reverse);
-      thumb.onclick = () => loadRecord(r);
-      const name = Object.assign(document.createElement('span'), { className: 'name', textContent: r.name });
-      const songs = r.sides.map((s, i) => `${i ? 'B' : 'A'}: ${s.song?.name ?? 'blank'}`).join(' · ');
-      const meta = Object.assign(document.createElement('span'), {
-        className: 'meta',
-        textContent: `${songs} · ${new Date(r.savedAt).toLocaleDateString()}`,
-      });
-      const actions = Object.assign(document.createElement('span'), { className: 'actions' });
-      const load = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load' });
+      const load = Object.assign(document.createElement('button'), { type: 'button', className: 'load' });
+      load.setAttribute('aria-label', `Load ${r.name}`);
       load.onclick = () => loadRecord(r);
-      const del = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Delete' });
+      const thumb = Object.assign(document.createElement('span'), { className: 'thumb' });
+      const a = r.sides[0]?.song;
+      new RecordView(thumb).draw(
+        applyOverrides(profileById(r.profileId), r.overrides),
+        { song: a ? fileToSong(a) : null, repeats: r.sides[0]?.repeats ?? 1 }, '', r.reverse,
+      );
+      const what = Object.assign(document.createElement('span'), { className: 'what' });
+      what.append(
+        Object.assign(document.createElement('span'), { className: 'name', textContent: r.name }),
+        Object.assign(document.createElement('span'), {
+          className: 'meta', textContent: `Saved ${new Date(r.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`,
+        }),
+      );
+      load.append(thumb, what);
+      const del = Object.assign(document.createElement('button'), { type: 'button', className: 'icon-btn', title: 'Delete' });
+      del.setAttribute('aria-label', `Delete ${r.name}`);
+      setIcon(del, 'trash');
       del.onclick = () => {
-        if (!confirm(`Delete the saved record “${r.name}”?`)) return;
-        shelf = shelf.filter((x) => x.id !== r.id);
+        shelf = shelf.filter((x) => x !== r);
         saveShelf();
         renderShelf();
+        toast(`“${r.name}” deleted.`, {
+          label: 'Undo',
+          run: () => {
+            shelf.splice(i, 0, r);
+            saveShelf();
+            renderShelf();
+          },
+        });
       };
-      actions.append(load, del);
-      li.append(thumb, name, meta, actions);
+      li.append(load, del);
       return li;
     }),
   );
 }
 
-$<HTMLButtonElement>('#save-record').onclick = () => {
-  const name = prompt('Name this record', baseName())?.trim();
+$<HTMLButtonElement>('#save-record').onclick = async () => {
+  const name = await askText({ title: 'Save this record', value: baseName(), ok: 'Save', label: 'Record name' });
   if (!name) return;
   const existing = shelf.findIndex((r) => r.name === name);
-  if (existing >= 0 && !confirm(`Replace the saved record “${name}”?`)) return;
+  if (existing >= 0 && !(await askConfirm({ title: `Replace “${name}”?`, message: 'A saved record already has this name.', ok: 'Replace' }))) return;
   const rec = currentRecord(name);
   if (existing >= 0) shelf[existing] = rec;
   else shelf.unshift(rec);
-  if (!saveShelf()) alert('This browser is not allowing pages to store data, so the record could not be saved.');
+  if (saveShelf()) toast(`“${name}” saved in this browser.`);
+  else toast('This browser does not let pages store data, so the record will be lost when you leave.', undefined, 'error');
   renderShelf();
 };
 
@@ -1275,7 +1351,6 @@ kbHost.append(keyboard.el);
 function showKeyboard(open: boolean): void {
   kbHost.hidden = !open;
   kbToggle.setAttribute('aria-pressed', String(open));
-  kbToggle.classList.toggle('on', open);
 }
 kbToggle.onclick = () => showKeyboard(kbHost.hidden);
 
@@ -1321,45 +1396,53 @@ try {
 } catch { /* ignore */ }
 showZoom(roll.zoom);
 
-// ------------------------------------------------------------------ phone layout
+// ------------------------------------------------------------------ app layout on touch screens
 //
-// On touch screens the page behaves like an app: the page never zooms (the
-// roll zooms instead), the song actions fold into a ⋯ menu, and Play, undo and
-// the nudge controls sit in a dock at the bottom of the screen.
+// The page behaves like an app: it never zooms (the roll zooms instead), shows one
+// section at a time, and keeps Play, undo, the selection's controls and the
+// section tabs in a dock at the bottom of the screen.
+
+type View = 'melody' | 'record' | 'print';
+const tabLinks = [...document.querySelectorAll<HTMLAnchorElement>('#tabs a')];
+
+function showView(view: View): void {
+  if (!touch || document.body.dataset.view === view) return;
+  stopPlayback();
+  document.body.dataset.view = view;
+  tabLinks.forEach((a) => (a.hash === `#${view}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  window.scrollTo(0, 0);
+}
+
+/** Height left on the screen for the roll, so all 16 notes show at once on a phone. */
+function rollRoom(): number | null {
+  if (!touch) return null;
+  const host = $('#roll-host');
+  // The small viewport (browser bars showing), so the rows do not resize as the bars come and go.
+  const screen = $('.svh').clientHeight || window.innerHeight;
+  const top = host.getBoundingClientRect().top + window.scrollY;
+  // The dock without its keyboard: one row of buttons and the tabs.
+  return screen - top - 114;
+}
 
 function setupPhone(): void {
-  if (!window.matchMedia?.('(pointer: coarse)').matches) return;
+  if (!touch) return tabLinks.forEach((a) => a.removeAttribute('aria-current'));
   document.body.classList.add('phone');
-
-  const items = $('#song-menu-items');
-  const label = (id: string, text: string) => {
-    const b = $<HTMLButtonElement>(id);
-    b.textContent = text;
-    return b;
-  };
-  items.append(
-    label('#new-song', 'New song'),
-    label('#dup-song', 'Duplicate song'),
-    label('#clear-song', 'Clear all pins'),
-    label('#del-song', 'Delete song'),
-    label('#import-song', 'Import… (MIDI, .fpr, .json)'),
-    $('#export-midi'),
-    $('#export-fpr'),
-    $('#export-json'),
-  );
-  songMenu.hidden = false;
+  document.body.dataset.view = 'melody';
+  document.body.append(Object.assign(document.createElement('div'), { className: 'svh' }));
 
   const dock = $('#dock');
-  const main = $('#dock-main');
-  label('#undo', '↶');
-  label('#redo', '↷');
-  label('#sel-snap', 'Snap');
-  label('#kb-toggle', '🎹');
-  main.append($('#play-song'), $('#undo'), $('#redo'), $('#zoom'), $('#kb-toggle'));
-  dock.prepend($('#sel-bar'));
-  // The keyboard sits just above Play, under the thumbs.
-  main.before(kbHost);
+  $('#dock-grid').append(playSongBtn, $('#undo'), $('#redo'), $('#zoom'), $('#kb-toggle'), $('#sel-bar'));
+  $('#roll-bar').prepend($('#roll-mode'));
+  // The keyboard sits just above Play, under the thumbs; the tabs come last.
+  dock.prepend(kbHost);
+  dock.append($('#tabs'));
   dock.hidden = false;
+  tabLinks.forEach((a) => {
+    a.onclick = (e) => {
+      e.preventDefault();
+      showView(a.hash.slice(1) as View);
+    };
+  });
   // Keep the page's last lines clear of the dock.
   new ResizeObserver(() =>
     document.documentElement.style.setProperty('--dock-h', `${dock.offsetHeight}px`),
@@ -1371,6 +1454,14 @@ function setupPhone(): void {
     document.addEventListener(t, (e) => {
       if (!(e.target as Element).closest?.('.roll-scroll')) e.preventDefault();
     }, { passive: false });
+
+  // Phones have no room for an introduction, so offer it once.
+  try {
+    if (!localStorage.getItem('fp-record-box/welcomed')) {
+      localStorage.setItem('fp-record-box/welcomed', '1');
+      toast('Compose a melody, then 3D print it as a toy record.', { label: 'How it works', run: showHelp });
+    }
+  } catch { /* storage unavailable */ }
 }
 setupPhone();
 

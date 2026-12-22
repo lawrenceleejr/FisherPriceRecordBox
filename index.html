@@ -17,179 +17,238 @@
     <title>Record Box</title>
   </head>
   <body>
-    <header>
-      <h1>Record Box</h1>
-      <p class="subtitle">Compose a melody, pin it to a record, print it for the Fisher-Price Music Box Record Player.</p>
+    <header class="masthead">
+      <div>
+        <h1>Record Box</h1>
+        <p class="subtitle">Compose a melody, pin it to a record, and print it for the Fisher-Price Music Box Record Player.</p>
+      </div>
+      <nav id="tabs" class="tabs" aria-label="Sections">
+        <a href="#melody" aria-current="page">Melody</a>
+        <a href="#record">Record</a>
+        <a href="#print">Print</a>
+      </nav>
     </header>
 
     <main>
-      <section id="melody">
-        <h2>1 · Melody</h2>
-        <div class="toolbar">
-          <label class="song-pick">Song <select id="song-select"></select></label>
-          <details class="menu" id="song-menu" hidden>
-            <summary aria-label="Song actions">⋯</summary>
-            <div class="menu-items" id="song-menu-items"></div>
-          </details>
-          <label>Name <input id="song-name" type="text" maxlength="60" /></label>
-          <label>Steps <input id="song-length" type="number" min="1" max="256" step="1" /> <span id="song-time" class="song-time"></span></label>
-          <label class="swing" title="Delay every off-beat note so pairs of notes go long–short. 50% is straight; about 67% is a triplet feel.">Swing
-            <input id="swing" type="range" min="50" max="85" step="0.5" value="50" aria-describedby="swing-value" />
-            <output id="swing-value" for="swing">50%</output></label>
-          <label>on <select id="swing-unit"><option value="8">8ths</option><option value="16">16ths</option></select></label>
-          <button id="play-song" class="primary" type="button">Play</button>
-          <label class="sound" title="How the preview sounds. Soft has a little tin to it; Toy record player is the full cheap-toy sound.">Sound <select id="sound"></select></label>
-          <button id="kb-toggle" type="button" aria-pressed="false" title="A keyboard with just the music box's notes (computer keys A–K and Q–I play it too)">Keys</button>
-          <button id="undo" type="button" title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶ Undo</button>
-          <button id="redo" type="button" title="Redo (Shift+Ctrl/⌘+Z)" aria-label="Redo">↷ Redo</button>
-          <span class="sep"></span>
-          <button id="new-song" type="button">New</button>
-          <button id="dup-song" type="button">Duplicate</button>
-          <button id="clear-song" type="button">Clear</button>
-          <button id="del-song" type="button">Delete</button>
-          <span class="sep"></span>
-          <button id="import-song" type="button" title="MIDI (.mid), .fpr or a Record Box .json library. You can also drop a file on the page.">Import…</button>
-          <details class="menu" id="export-menu">
-            <summary>Export ▾</summary>
-            <div class="menu-items">
-              <button id="export-midi" type="button">MIDI file (.mid) <span class="hint">for Ableton, Logic, GarageBand…</span></button>
-              <button id="export-fpr" type="button">.fpr <span class="hint">for other Fisher-Price record makers</span></button>
-              <button id="export-json" type="button">All songs (.json) <span class="hint">a backup of your library</span></button>
+      <section id="melody" aria-labelledby="h-melody">
+        <h2 id="h-melody">Melody</h2>
+        <div class="song-row">
+          <select id="song-select" class="song-title" aria-label="Song"></select>
+          <button id="new-song" type="button" data-icon="plus" title="New song"><span class="txt">New song</span></button>
+          <button id="settings-btn" class="icon-btn" type="button" data-icon="sliders" aria-label="Song settings" aria-expanded="false" aria-controls="song-settings"></button>
+          <details class="menu" id="song-menu">
+            <summary class="icon-btn" data-icon="more" aria-label="Song menu" title="Rename, import, export…"></summary>
+            <div class="menu-items" id="song-menu-items">
+              <button id="rename-song" type="button">Rename…</button>
+              <button id="dup-song" type="button">Duplicate</button>
+              <button id="sel-all" type="button">Select all pins <kbd class="key">Ctrl/⌘ A</kbd></button>
+              <button id="clear-song" type="button">Remove all pins</button>
+              <button id="del-song" type="button">Delete song</button>
+              <hr />
+              <button id="import-song" type="button">Import… <span class="hint">MIDI, .fpr or a Record Box .json; or drop a file on the page</span></button>
+              <button id="export-midi" type="button">Export MIDI <span class="hint">for Ableton, Logic, GarageBand…</span></button>
+              <button id="export-fpr" type="button">Export .fpr <span class="hint">for other Fisher-Price record makers</span></button>
+              <button id="export-json" type="button">Back up all songs <span class="hint">one .json file</span></button>
+              <hr />
+              <button id="help-btn-menu" type="button">How it works</button>
             </div>
           </details>
+          <div id="song-settings" class="song-settings" role="group" aria-label="Song settings">
+            <label title="In sixteenth notes: 16 to a bar, 128 for eight bars">Length
+              <input id="song-length" type="number" inputmode="numeric" min="1" max="256" step="1" /> <span class="unit">sixteenths</span></label>
+            <div class="swing">
+              <label for="swing" title="Delay every off-beat note so pairs go long–short. About 67% is a triplet feel.">Swing</label>
+              <input id="swing" type="range" min="50" max="85" step="0.5" value="50" aria-describedby="swing-value" />
+              <output id="swing-value" for="swing">Straight</output>
+              <select id="swing-unit" aria-label="Swing which notes"><option value="8">8ths</option><option value="16">16ths</option></select>
+            </div>
+            <label class="sound" title="How the preview sounds here. It does not change the record.">Sound <select id="sound"></select></label>
+          </div>
         </div>
-        <div class="roll-mode" role="radiogroup" aria-label="Piano roll tool">
-          <span>Tool:</span>
-          <label class="touch-only" title="Swipe to scroll; tap to add a pin or select it"><input type="radio" name="roll-mode" value="tap" /> Scroll</label>
-          <label title="Add pins by clicking or dragging over empty cells (B)"><input type="radio" name="roll-mode" value="paint" /> Draw</label>
-          <label title="Drag over empty space to select pins with a box (V)"><input type="radio" name="roll-mode" value="select" /> Select</label>
-        </div>
-        <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="Selected pins">
-          <span id="sel-info" class="sel-info">No pins selected</span>
-          <span class="sel-group" aria-label="Move earlier or later">
-            <button type="button" data-step="-1" title="Earlier by a step (←)">◀ 1</button>
-            <button type="button" data-step="-0.25" title="Earlier by ¼ step (Shift+←)">◀ ¼</button>
-            <button type="button" data-step="-0.03125" title="Earlier by 1/32 step, about 6 ms (Alt/Option+←; add Shift for 1/128)">◀ fine</button>
-            <button type="button" data-step="0.03125" title="Later by 1/32 step, about 6 ms (Alt/Option+→; add Shift for 1/128)">fine ▶</button>
-            <button type="button" data-step="0.25" title="Later by ¼ step (Shift+→)">¼ ▶</button>
-            <button type="button" data-step="1" title="Later by a step (→)">1 ▶</button>
+
+        <div id="tools" class="tools">
+          <button id="play-song" class="primary" type="button" data-icon="play" title="Play from the cursor (Space)"><span class="txt">Play</span></button>
+          <span class="group">
+            <button id="undo" class="icon-btn" type="button" data-icon="undo" title="Undo (Ctrl/⌘+Z)" aria-label="Undo"></button>
+            <button id="redo" class="icon-btn" type="button" data-icon="redo" title="Redo (Shift+Ctrl/⌘+Z)" aria-label="Redo"></button>
           </span>
-          <span class="sel-group" aria-label="Move to another tine">
-            <button type="button" data-dp="1" title="Up one tine (↑)" aria-label="Up one tine">▲</button>
-            <button type="button" data-dp="-1" title="Down one tine (↓)" aria-label="Down one tine">▼</button>
+          <div id="roll-mode" class="segmented" role="radiogroup" aria-label="Piano roll tool">
+            <label class="touch-only"><input type="radio" name="roll-mode" value="tap" /><span data-icon="scroll">Scroll</span></label>
+            <label title="Click or drag over empty cells to add pins (B)"><input type="radio" name="roll-mode" value="paint" /><span data-icon="draw">Draw</span></label>
+            <label title="Drag a box around pins to select them (V)"><input type="radio" name="roll-mode" value="select" /><span data-icon="select">Select</span></label>
+          </div>
+          <button id="kb-toggle" type="button" data-icon="keys" aria-pressed="false" aria-label="Keyboard" title="A keyboard with just the music box's notes"><span class="txt">Keyboard</span></button>
+          <span class="push"></span>
+          <span class="group zoom" id="zoom" role="group" aria-label="Zoom the piano roll">
+            <button id="zoom-out" class="icon-btn" type="button" data-icon="minus" title="Zoom out" aria-label="Zoom out"></button>
+            <span id="zoom-level" class="zoom-level">100%</span>
+            <button id="zoom-in" class="icon-btn" type="button" data-icon="plus" title="Zoom in" aria-label="Zoom in"></button>
           </span>
-          <button id="sel-snap" type="button" title="Put nudged pins back on the nearest step">Snap to grid</button>
-          <button id="sel-delete" type="button" title="Delete (Delete key)">Delete</button>
-          <span class="sel-group clip" aria-label="Clipboard">
-            <button id="sel-copy" type="button" title="Copy the selected pins, as whole beats (Ctrl/⌘+C)">Copy</button>
-            <button id="sel-cut" type="button" title="Cut (Ctrl/⌘+X)">Cut</button>
-            <button id="sel-paste" type="button" title="Paste at the cursor; the cursor moves on so pasting again continues (Ctrl/⌘+V)">Paste</button>
-          </span>
-          <button id="sel-all" type="button" title="Select all (Ctrl/⌘+A)">All</button>
-          <button id="sel-none" type="button" title="Deselect (Esc)">None</button>
-          <label class="snap" title="What a dragged pin snaps to">Drag snap
-            <select id="snap"><option value="1">step</option><option value="0.5">½ step</option><option value="0.25">¼ step</option><option value="0.0625">1/16 step</option><option value="0">off</option></select>
-          </label>
+          <button id="help-btn" class="icon-btn" type="button" data-icon="help" title="How it works, and shortcuts" aria-label="How it works, and shortcuts"></button>
         </div>
-        <div class="zoom" id="zoom" role="group" aria-label="Zoom the piano roll">
-          <button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
-          <span id="zoom-level" class="zoom-level">100%</span>
-          <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
-        </div>
+
         <div id="kb-host" class="kb-host" hidden></div>
+
+        <div id="roll-bar" class="roll-bar">
+          <div class="status">
+            <span id="sel-info" class="sel-info"></span>
+            <span id="song-time" class="song-time"></span>
+          </div>
+          <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="Selected pins">
+            <label class="for-sel move-by" title="How far the arrows move the pins, and what a dragged pin snaps to"><span class="txt">Move by</span>
+              <select id="snap" aria-label="Move by"><option value="1">1 step</option><option value="0.5">½ step</option><option value="0.25">¼ step</option><option value="0.125">⅛ step</option><option value="0.03125">Fine</option></select></label>
+            <button class="for-sel icon-btn" type="button" data-dir="-1" data-icon="left" title="Earlier (←)" aria-label="Earlier"></button>
+            <button class="for-sel icon-btn" type="button" data-dir="1" data-icon="right" title="Later (→)" aria-label="Later"></button>
+            <button class="for-sel icon-btn" type="button" data-dp="1" data-icon="up" title="Up one note (↑)" aria-label="Up one note"></button>
+            <button class="for-sel icon-btn" type="button" data-dp="-1" data-icon="down" title="Down one note (↓)" aria-label="Down one note"></button>
+            <button id="sel-none" class="for-sel icon-btn" type="button" data-icon="close" title="Deselect (Esc)" aria-label="Deselect"></button>
+            <button id="sel-snap" class="for-sel icon-btn" type="button" data-icon="snap" title="Snap back to the grid" aria-label="Snap to grid"></button>
+            <button id="sel-copy" class="for-sel icon-btn" type="button" data-icon="copy" title="Copy (Ctrl/⌘+C)" aria-label="Copy"></button>
+            <button id="sel-cut" class="for-sel icon-btn" type="button" data-icon="cut" title="Cut (Ctrl/⌘+X)" aria-label="Cut"></button>
+            <button id="sel-paste" class="icon-btn" type="button" data-icon="paste" title="Paste at the cursor (Ctrl/⌘+V)" aria-label="Paste at the cursor"></button>
+            <button id="sel-delete" class="for-sel icon-btn" type="button" data-icon="trash" title="Delete pins (Delete)" aria-label="Delete pins"></button>
+          </div>
+        </div>
+
         <div id="roll-host" class="roll-host"></div>
-        <p id="roll-warning" class="roll-warning" role="status"></p>
-        <p id="melody-status" class="melody-status" role="status"></p>
-        <p class="hint"><span id="roll-how">Click or drag to place pins; drag over pins to erase.</span> Columns are sixteenth notes; the song wraps once around the record (or repeats, if it is shorter than a turn). Each row is one tine of the comb, so only these 16 pitches exist.</p>
+        <p id="roll-warning" class="note warn" role="status"></p>
+        <p id="melody-status" class="note" role="status"></p>
+        <p id="roll-how" class="hint"></p>
         <details class="text-edit">
           <summary>Edit as text</summary>
-          <p class="hint">Steps are sixteenth notes. Write a note (<code>C5</code>), a chord (<code>C5+C4</code>) or a rest (<code>.</code>), with an optional length in sixteenths: <code>C5:4</code> is a quarter note, <code>E5:2</code> an eighth, <code>.:8</code> a half rest, <code>D5:1.5</code> one and a half sixteenths (lengths go in quarters of a step). Swing is set separately.</p>
-          <textarea id="song-text" rows="3" spellcheck="false"></textarea>
+          <p class="hint">Write a note (<code>C5</code>), a chord (<code>C5+C4</code>) or a rest (<code>.</code>), with an optional length in sixteenths: <code>C5:4</code> is a quarter note, <code>E5:2</code> an eighth, <code>D5:1.5</code> one and a half sixteenths.</p>
+          <textarea id="song-text" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Song as text"></textarea>
           <button id="apply-text" type="button">Apply</button>
-          <span id="text-error" class="error"></span>
+          <span id="text-error" class="error" role="alert"></span>
         </details>
       </section>
 
-      <section id="record">
-        <h2>2 · Record</h2>
-        <p id="record-time" class="record-time"></p>
+      <section id="record" aria-labelledby="h-record">
+        <h2 id="h-record">Record</h2>
+        <p id="record-time" class="lede"></p>
         <div class="sides">
           <figure class="side" data-side="0">
             <figcaption>
-              <span class="side-name">Side A</span>
-              <select class="side-song"></select>
-              <label>× <input class="side-repeats" type="number" min="1" max="16" step="1" /> per turn</label>
-              <button class="side-play" type="button">Play</button>
+              <span class="side-name">A</span>
+              <select class="side-song" aria-label="Song on side A"></select>
+              <button class="side-play icon-btn" type="button" data-icon="play" aria-label="Play side A"></button>
             </figcaption>
             <div class="record-host"></div>
-            <p class="stats"></p>
+            <div class="side-foot">
+              <p class="stats"></p>
+              <label title="How many times the song plays in one turn of the record">Plays <input class="side-repeats" type="number" inputmode="numeric" min="1" max="16" step="1" /> × per turn</label>
+            </div>
           </figure>
           <figure class="side" data-side="1">
             <figcaption>
-              <span class="side-name">Side B</span>
-              <select class="side-song"></select>
-              <label>× <input class="side-repeats" type="number" min="1" max="16" step="1" /> per turn</label>
-              <button class="side-play" type="button">Play</button>
+              <span class="side-name">B</span>
+              <select class="side-song" aria-label="Song on side B"></select>
+              <button class="side-play icon-btn" type="button" data-icon="play" aria-label="Play side B"></button>
             </figcaption>
             <div class="record-host"></div>
-            <p class="stats"></p>
+            <div class="side-foot">
+              <p class="stats"></p>
+              <label title="How many times the song plays in one turn of the record">Plays <input class="side-repeats" type="number" inputmode="numeric" min="1" max="16" step="1" /> × per turn</label>
+            </div>
           </figure>
         </div>
         <div class="shelf-head">
           <h3>Saved records</h3>
-          <button id="save-record" type="button">Save this record</button>
+          <button id="save-record" type="button" data-icon="save">Save this record</button>
         </div>
-        <p class="hint">Saved in this browser with both songs, repeats and print settings. Click a record to load it.</p>
         <ul id="shelf" class="shelf"></ul>
+        <p id="shelf-empty" class="hint">Nothing saved yet. A saved record keeps both songs and the print settings in this browser.</p>
       </section>
 
-      <section id="print">
-        <h2>3 · Player &amp; print</h2>
-        <div class="columns">
-          <fieldset>
-            <legend>Player</legend>
-            <div id="profiles"></div>
-            <p id="profile-summary" class="hint"></p>
-          </fieldset>
-          <fieldset>
-            <legend>Print as</legend>
-            <div id="layouts"></div>
-            <p id="layout-detail" class="hint"></p>
-            <label class="check"><input id="bottom-recess" type="checkbox" /> Recess the centre label on the back too</label>
-            <label class="check"><input id="labels" type="checkbox" /> Song titles on the centre labels <span class="hint">(raised lettering, like the originals)</span></label>
-            <label class="initials">Maker's initials on side A <input id="initials" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
-            <label class="check"><input id="reverse" type="checkbox" /> Reverse play direction <span class="hint">(if a print plays backwards)</span></label>
-          </fieldset>
+      <section id="print" aria-labelledby="h-print">
+        <h2 id="h-print">Print</h2>
+        <div class="print-grid">
+          <div class="print-out">
+            <div id="viewer" class="viewer">
+              <div id="viewer-host" class="viewer-host"></div>
+              <button id="turn-over" type="button" data-icon="flip" hidden>Turn over</button>
+            </div>
+            <div class="export">
+              <button id="export-stl" class="primary big" type="button" data-icon="download">Download STL</button>
+              <span id="build-status" class="hint" role="status"></span>
+            </div>
+            <ul id="warnings" class="warnings"></ul>
+          </div>
+          <div class="print-options">
+            <fieldset>
+              <legend>Player</legend>
+              <div id="profiles"></div>
+              <p id="profile-summary" class="hint"></p>
+            </fieldset>
+            <fieldset>
+              <legend>Print as</legend>
+              <div id="layouts"></div>
+              <p id="layout-detail" class="hint"></p>
+            </fieldset>
+            <fieldset>
+              <legend>Labels</legend>
+              <label class="check"><input id="labels" type="checkbox" /> <span>Song titles on the centre labels</span></label>
+              <label class="initials">Maker’s initials on side A <input id="initials" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
+            </fieldset>
+            <details id="dims">
+              <summary>Fit and dimensions</summary>
+              <label class="check"><input id="bottom-recess" type="checkbox" /> <span>Recess the back label too <span class="hint">if the record rocks on the turntable</span></span></label>
+              <label class="check"><input id="reverse" type="checkbox" /> <span>Reverse the direction <span class="hint">if a print plays backwards</span></span></label>
+              <p class="hint">Leave a field empty to use the player’s own size, shown in grey.</p>
+              <div id="dim-fields" class="dim-fields"></div>
+              <button id="reset-dims" type="button">Reset to defaults</button>
+            </details>
+          </div>
         </div>
-        <details id="dims">
-          <summary>Dimensions</summary>
-          <p class="hint">Measured in millimetres. Leave a field empty to use the player's default (shown faintly).</p>
-          <div id="dim-fields" class="dim-fields"></div>
-          <button id="reset-dims" type="button">Reset to defaults</button>
-        </details>
-        <ul id="warnings" class="warnings"></ul>
-        <div class="export">
-          <button id="export-stl" class="primary" type="button">Download STL</button>
-          <button id="preview-3d" type="button">3D preview</button>
-          <span id="build-status" class="hint"></span>
-        </div>
-        <div id="viewer-host" class="viewer-host" hidden></div>
       </section>
     </main>
 
     <footer>
       <p>
-        Track positions follow the caliper measurements published by Fred Murphy with his
+        Track positions follow caliper measurements published by Fred Murphy with his
         <a href="https://www.instructables.com/3D-printing-records-for-a-Fisher-Price-toy-record-/">Fisher Price record creator</a>.
-        Songs import and export in his <code>.fpr</code> format.
-        Print in PLA or PETG at 0.1–0.15 mm layers with the record flat on the bed.
+        Print in PLA or PETG at 0.1–0.15 mm layers, flat on the bed.
+        <a href="https://github.com/lawrenceleejr/FisherPriceRecordBox">Source on GitHub</a>.
       </p>
-      <p><a href="https://github.com/lawrenceleejr/FisherPriceRecordBox">Source on GitHub</a></p>
     </footer>
-    <!-- Phones: Play, undo and the nudge controls live here, in thumb reach. -->
-    <div id="dock" class="dock" hidden>
-      <div class="dock-main" id="dock-main"></div>
+
+    <!-- Touch screens: Play, undo, the selection's controls and the section tabs live here, in thumb reach. -->
+    <div id="dock" class="dock" role="region" aria-label="Controls" hidden>
+      <div class="dock-grid" id="dock-grid"></div>
     </div>
+    <div id="scrim" class="scrim" hidden></div>
+    <div id="toast" class="toast" role="status"></div>
+
+    <dialog id="help" class="help" aria-labelledby="h-help">
+      <button class="icon-btn help-close" type="button" data-icon="close" aria-label="Close"></button>
+      <h2 id="h-help">How it works</h2>
+      <p>Each row of the piano roll is one tine of the player’s comb, so these 16 notes are all there are. Columns are sixteenth notes. Each side of the record is one turn, and the song fills it: a longer song plays faster.</p>
+      <ol>
+        <li><b>Melody.</b> Place pins, or import a MIDI file from the ⋯ menu.</li>
+        <li><b>Record.</b> Choose a song for each side.</li>
+        <li><b>Print.</b> Check the 3D view and download the STL for your slicer.</li>
+      </ol>
+      <h3>Editing pins</h3>
+      <dl class="for-touch">
+        <dt>Scroll</dt><dd>Swipe to move; tap an empty cell to add a pin; tap pins to select them.</dd>
+        <dt>Draw</dt><dd>Drag across cells to add pins; drag a pin to move it.</dd>
+        <dt>Select</dt><dd>Drag a box around pins, then drag or nudge them together.</dd>
+        <dt>Bar numbers</dt><dd>Tap to set where Play starts and Paste lands.</dd>
+        <dt>Pinch</dt><dd>Zoom the roll. The strip above it jumps along the song.</dd>
+      </dl>
+      <dl class="for-mouse">
+        <dt>Click, drag</dt><dd>Add pins (Draw), or box-select them (Select). Shift-drag box-selects in either.</dd>
+        <dt>Double-click</dt><dd>Delete a pin. Right-click does too.</dd>
+        <dt>Bar numbers</dt><dd>Click to set where Play starts and Paste lands.</dd>
+        <dt><kbd>Space</kbd></dt><dd>Play or stop</dd>
+        <dt><kbd>B</kbd> <kbd>V</kbd></dt><dd>Draw, Select</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the selected pins, or the cursor when none are. With <kbd>Shift</kbd> pins move ¼ step, with <kbd>Alt</kbd> about 6 ms.</dd>
+        <dt><kbd>Enter</kbd></dt><dd>Add or remove a pin at the cursor (click the roll first)</dd>
+        <dt><kbd>Ctrl/⌘</kbd> <kbd>C</kbd> <kbd>X</kbd> <kbd>V</kbd> <kbd>D</kbd></dt><dd>Copy, cut, paste at the cursor, duplicate</dd>
+        <dt><kbd>Ctrl/⌘</kbd> <kbd>Z</kbd></dt><dd>Undo; with <kbd>Shift</kbd>, redo</dd>
+        <dt><kbd>A</kbd>–<kbd>K</kbd>, <kbd>Q</kbd>–<kbd>I</kbd></dt><dd>Play the notes while the keyboard is open</dd>
+      </dl>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -384,10 +384,10 @@ export function hasOffGridNotes(song: Song): boolean {
 // ---------------------------------------------------------------- polyphony
 
 /**
- * Recordings of the vintage player suggest it sounds at most two tines at the
- * same instant, so chords of three or more are flagged.
+ * Scans of original discs show chords of three routinely and up to six pins in
+ * one line (Blue Danube), so only bigger chords are flagged.
  */
-export const MAX_SIMULTANEOUS = 2;
+export const MAX_SIMULTANEOUS = 6;
 
 /** Notes closer together than this (⅛ step, ~25 ms at the default tempo) count as one chord. */
 export const CHORD_WINDOW = TICKS_PER_STEP / 8;

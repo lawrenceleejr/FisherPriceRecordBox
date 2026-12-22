@@ -325,49 +325,64 @@ export function pluck(midi: number, when = 0, gain = 1): void {
   }
 }
 
+/** A note to play: when (ticks into the loop) and what. */
+export interface LoopEvent {
+  tick: number;
+  midi: number;
+}
+
 export interface Playback {
   stop(): void;
+  /** Swap in edited notes; they are heard from the next moment not yet scheduled. */
+  update(events: LoopEvent[]): void;
 }
 
 /**
- * Loop a list of timed notes, starting from `startTick`. Times are in ticks;
- * `onTick` is called (on animation frames) with the current fractional tick so
- * the UI can draw a playhead.
+ * The notes that fall in [from, to) ticks since the start of playback, for a
+ * loop of `total` ticks entered at `startTick`. Times come back in the same units.
+ */
+export function eventsBetween(
+  events: LoopEvent[], total: number, startTick: number, from: number, to: number,
+): LoopEvent[] {
+  const out: LoopEvent[] = [];
+  for (const e of events) {
+    const rel = (((e.tick - startTick) % total) + total) % total;
+    for (let t = rel + Math.max(0, Math.ceil((from - rel) / total)) * total; t < to; t += total)
+      out.push({ tick: t, midi: e.midi });
+  }
+  return out.sort((a, b) => a.tick - b.tick);
+}
+
+/**
+ * Loop a list of timed notes, starting from `startTick`. `onTick` is called on
+ * animation frames with the current tick in the loop and the ticks played in
+ * all (for the turning record), or −1 when playback stops.
  */
 export function playLoop(
-  events: { tick: number; midi: number }[],
+  events: LoopEvent[],
   totalTicks: number,
   secondsPerTick: number,
-  onTick: (tick: number) => void,
+  onTick: (tick: number, played: number) => void,
   startTick = 0,
 ): Playback {
   const { ctx } = audio();
-  // Times relative to the start point, wrapping round the loop.
-  const sorted = events
-    .map((e) => ({ tick: (((e.tick - startTick) % totalTicks) + totalTicks) % totalTicks, midi: e.midi }))
-    .sort((a, b) => a.tick - b.tick);
+  let list = events;
   // The clock does not move until the context is running (it may still be
   // resuming after a tap on a phone), so the loop starts from the first tick
   // that finds it running.
   let start: number | null = null;
-  let loop = 0;
-  let index = 0;
+  let scheduled = 0; // ticks since the start that already have their notes queued
   let stopped = false;
   const lookahead = 0.15;
 
   const schedule = () => {
-    if (stopped || ctx.state !== 'running' || !sorted.length) return;
+    if (stopped || ctx.state !== 'running') return;
     if (start === null) start = ctx.currentTime + 0.05;
-    for (;;) {
-      const e = sorted[index];
-      const when = start + (loop * totalTicks + e.tick) * secondsPerTick;
-      if (when >= ctx.currentTime + lookahead) break;
-      pluck(e.midi, when);
-      if (++index === sorted.length) {
-        index = 0;
-        loop++;
-      }
-    }
+    const until = (ctx.currentTime + lookahead - start) / secondsPerTick;
+    if (until <= scheduled) return;
+    for (const e of eventsBetween(list, totalTicks, startTick, scheduled, until))
+      pluck(e.midi, start + e.tick * secondsPerTick);
+    scheduled = until;
   };
   const timer = setInterval(schedule, 40);
   schedule();
@@ -375,19 +390,21 @@ export function playLoop(
   let raf = 0;
   const frame = () => {
     if (stopped) return;
-    if (start === null && ctx.state === 'running' && !sorted.length) start = ctx.currentTime;
-    const pos = start === null ? 0 : (ctx.currentTime - start) / secondsPerTick;
-    onTick(((pos < 0 ? 0 : pos) + startTick) % totalTicks);
+    const played = start === null ? 0 : Math.max(0, (ctx.currentTime - start) / secondsPerTick);
+    onTick((played + startTick) % totalTicks, played);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
 
   return {
+    update(next) {
+      list = next;
+    },
     stop() {
       stopped = true;
       clearInterval(timer);
       cancelAnimationFrame(raf);
-      onTick(-1);
+      onTick(-1, 0);
     },
   };
 }

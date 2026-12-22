@@ -7,7 +7,7 @@
 //               (shown only when the roll is wider than the screen)
 //   scroller  – horizontally scrolling area holding
 //     labels  – note names, sticky on the left
-//     grid    – the editable steps
+//     grid    – the ruler (bar numbers) and, below it, the editable steps
 //
 // Pointer gestures (all tools)
 //   click a note            select it (Shift/Ctrl/⌘-click adds or removes)
@@ -18,6 +18,9 @@
 //         double-click an empty cell adds a note
 // Scroll (touch): swipes scroll; a tap adds a note or toggles its selection
 // Dragging a box or pins near the roll's left/right edge scrolls it.
+//
+// Keyboard, with the roll focused and nothing selected: ← → move the cursor by a
+// step (Shift: a beat), ↑ ↓ pick a tine, Enter adds or removes a pin there.
 
 import {
   crowdedTimes, inCrowd, NOTE_COUNT, NOTE_NAMES, songTicks, soundTick, STEPS_PER_BAR, STEPS_PER_BEAT,
@@ -55,6 +58,8 @@ export interface PianoRollOptions {
   onSelect(selected: Note[]): void;
   /** The cursor (where Play starts and Paste lands) moved. */
   onCursor?(tick: number): void;
+  /** Height available for the roll (phones: what is left of the screen), or null for the usual row height. */
+  height?(): number | null;
   /** Notes to flag as too close to the previous pin on their tine. */
   tooClose?(song: Song): Set<Note>;
 }
@@ -85,6 +90,11 @@ export class PianoRoll {
   private playhead: SVGLineElement = el('line');
   private cursorLine: SVGLineElement = el('line');
   private cursorMark: SVGPathElement = el('path');
+  /** Outline of the cell under the mouse in Draw, and of the keyboard's cell. */
+  private hover: SVGRectElement = el('rect');
+  private keyCell: SVGRectElement = el('rect');
+  /** The tine the keyboard is on. */
+  private keyPitch = 7;
   /** Where Play starts and Paste lands, in ticks. */
   cursor = 0;
   private labelW = 34;
@@ -108,6 +118,8 @@ export class PianoRoll {
   static readonly ZOOM_MIN = 0.5;
   static readonly ZOOM_MAX = 4;
   private onZoom: ((zoom: number) => void) | null = null;
+  /** Scroll position to come back to after the roll has been hidden (another view on a phone). */
+  private keptScroll = 0;
 
   constructor(private host: HTMLElement, private opts: PianoRollOptions) {
     this.overview = el('svg', { class: 'roll-overview', 'aria-label': 'Whole song overview' });
@@ -116,7 +128,10 @@ export class PianoRoll {
     const inner = document.createElement('div');
     inner.className = 'roll-inner';
     this.labels = el('svg', { class: 'roll-labels', 'aria-hidden': 'true' });
-    this.svg = el('svg', { class: 'roll', role: 'grid', 'aria-label': 'Piano roll' });
+    this.svg = el('svg', {
+      class: 'roll', role: 'application', tabindex: 0,
+      'aria-label': 'Piano roll. Arrow keys move, Enter adds or removes a pin.', 'aria-describedby': 'sel-info',
+    });
     inner.append(this.labels, this.svg);
     this.scroller.append(inner);
     host.append(this.overview, this.scroller);
@@ -126,10 +141,20 @@ export class PianoRoll {
     this.svg.addEventListener('pointerup', (e) => this.up(e));
     this.svg.addEventListener('pointercancel', () => this.cancel());
     this.svg.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.scroller.addEventListener('scroll', () => this.updateOverviewBox(), { passive: true });
+    this.svg.addEventListener('pointerleave', () => this.showHover(null));
+    this.svg.addEventListener('keydown', (e) => this.key(e));
+    this.scroller.addEventListener('scroll', () => {
+      if (this.scroller.clientWidth) this.keptScroll = this.scroller.scrollLeft;
+      this.updateOverviewBox();
+    }, { passive: true });
     this.overview.addEventListener('pointerdown', (e) => this.overviewDrag(e));
     this.overview.addEventListener('pointermove', (e) => e.buttons && this.overviewDrag(e));
-    new ResizeObserver(() => this.render()).observe(host);
+    let width = 0;
+    new ResizeObserver(() => {
+      if (host.clientWidth === width) return; // only its width shapes the roll
+      width = host.clientWidth;
+      this.render();
+    }).observe(host);
     this.applyMode();
 
     // Pinch on the roll zooms the timeline (Safari's gesture events; the page
@@ -250,10 +275,70 @@ export class PianoRoll {
 
   private placeCursor(): void {
     const x = (this.cursor / TICKS_PER_STEP) * this.cellW;
-    const gridH = NOTE_NAMES.length * this.rowH;
     this.cursorLine.setAttribute('x1', String(x));
     this.cursorLine.setAttribute('x2', String(x));
-    this.cursorMark.setAttribute('d', `M${x - 5},${gridH} L${x + 5},${gridH} L${x},${gridH + 7} Z`);
+    // A flag to the right of the line, so it is never cut off at the start.
+    this.cursorMark.setAttribute('d', `M${x},${-this.axisH + 3} h9 l-3.5,4.500 l3.5,4.500 h-9 z`);
+    this.placeKeyCell();
+  }
+
+  private placeKeyCell(): void {
+    const step = Math.floor(this.cursor / TICKS_PER_STEP);
+    this.keyCell.setAttribute('x', String(step * this.cellW));
+    this.keyCell.setAttribute('y', String((NOTE_COUNT - 1 - this.keyPitch) * this.rowH));
+    this.keyCell.setAttribute('width', String(this.cellW));
+    this.keyCell.setAttribute('height', String(this.rowH));
+  }
+
+  private showHover(cell: [number, number] | null): void {
+    this.hover.setAttribute('visibility', cell ? 'visible' : 'hidden');
+    if (!cell) return;
+    this.hover.setAttribute('x', String(cell[1] * this.cellW));
+    this.hover.setAttribute('y', String((NOTE_COUNT - 1 - cell[0]) * this.rowH));
+    this.hover.setAttribute('width', String(this.cellW));
+    this.hover.setAttribute('height', String(this.rowH));
+  }
+
+  /** Scroll sideways just enough to show a tick. */
+  private reveal(tick: number): void {
+    const sc = this.scroller;
+    const x = (tick / TICKS_PER_STEP) * this.cellW;
+    const view = sc.clientWidth - this.labelW;
+    if (x < sc.scrollLeft) sc.scrollLeft = x - this.cellW;
+    else if (x + this.cellW > sc.scrollLeft + view) sc.scrollLeft = x + 2 * this.cellW - view;
+  }
+
+  /** What the keyboard is pointing at, for screen readers. */
+  get keyPosition(): { p: number; tick: number } {
+    return { p: this.keyPitch, tick: Math.floor(this.cursor / TICKS_PER_STEP) * TICKS_PER_STEP };
+  }
+
+  private key(e: KeyboardEvent): void {
+    const s = this.song;
+    if (!s || this.selection.size || e.ctrlKey || e.metaKey || e.altKey) return;
+    const { p, tick } = this.keyPosition;
+    const jump = TICKS_PER_STEP * (e.shiftKey ? STEPS_PER_BEAT : 1);
+    if (e.key === 'ArrowLeft') this.setCursor(tick - jump);
+    else if (e.key === 'ArrowRight') this.setCursor(tick + jump);
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      this.keyPitch = Math.max(0, Math.min(NOTE_COUNT - 1, p + (e.key === 'ArrowUp' ? 1 : -1)));
+      this.placeKeyCell();
+      if (this.keyPitch !== p) this.opts.onNote(this.keyPitch);
+      this.opts.onCursor?.(this.cursor);
+    } else if (e.key === 'Enter') {
+      const step = tick / TICKS_PER_STEP;
+      const here = s.notes.find((n) => n.p === p && Math.floor(soundTick(s, n.t) / TICKS_PER_STEP) === step);
+      if (here) this.remove(here);
+      else {
+        this.opts.onBegin();
+        this.addAt(p, step);
+        this.drawNotes();
+        this.opts.onChange(s);
+      }
+    } else return;
+    this.reveal(this.cursor);
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   /** Copy the selection as whole beats (keeping nudges), or null if nothing is selected. */
@@ -332,13 +417,20 @@ export class PianoRoll {
 
   render(): void {
     const s = this.song;
+    if (s && !this.host.clientWidth) return; // hidden: draw when shown again
     this.svg.replaceChildren();
     this.labels.replaceChildren();
     this.overview.replaceChildren();
     if (!s) return;
     const touch = coarse();
-    this.rowH = touch ? 26 : 18;
-    this.axisH = touch ? 28 : 18; // the ruler: a finger-sized target on touch screens
+    this.axisH = touch ? 28 : 20; // the ruler: a finger-sized target on touch screens
+    this.rowH = touch ? 26 : 19;
+    const room = this.opts.height?.();
+    if (room) {
+      // Fill what is left of the screen, within comfortable row heights.
+      const strip = NOTE_COUNT * this.overviewRowH + 10;
+      this.rowH = Math.max(22, Math.min(34, Math.floor((room - strip - this.axisH) / NOTE_COUNT)));
+    }
     const minCell = touch ? 30 : 7;
     const avail = Math.max(200, this.host.clientWidth - 2);
     const fitted = Math.max(minCell, Math.min(touch ? 40 : 28, (avail - this.labelW) / s.length));
@@ -349,10 +441,11 @@ export class PianoRoll {
     const gridH = rows * this.rowH;
     this.svg.setAttribute('width', String(w));
     this.svg.setAttribute('height', String(h));
-    this.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    // The grid starts at y = 0; the ruler sits above it, at negative y.
+    this.svg.setAttribute('viewBox', `0 ${-this.axisH} ${w} ${h}`);
     this.labels.setAttribute('width', String(this.labelW));
     this.labels.setAttribute('height', String(h));
-    this.labels.setAttribute('viewBox', `0 0 ${this.labelW} ${h}`);
+    this.labels.setAttribute('viewBox', `0 ${-this.axisH} ${this.labelW} ${h}`);
 
     const grid = el('g', { class: 'grid' });
     // Horizontal hairlines between tines; a firmer line under each C (octave floor).
@@ -390,16 +483,18 @@ export class PianoRoll {
       const bar = Math.floor(c / STEPS_PER_BAR) + 1;
       const beat = (c % STEPS_PER_BAR) / STEPS_PER_BEAT + 1;
       if (beat !== 1 && !beatRoom) continue;
-      const t = el('text', { x: c * this.cellW + 2, y: gridH + this.axisH - 5, class: beat === 1 ? 'step bar' : 'step' });
+      const t = el('text', { x: c * this.cellW + 3, y: -6, class: beat === 1 ? 'step bar' : 'step' });
       t.textContent = beat === 1 ? String(bar) : `${bar}.${beat}`;
       steps.append(t);
     }
     this.svg.append(steps);
 
+    this.hover = el('rect', { class: 'hover', visibility: 'hidden' });
     this.notesLayer = el('g', { class: 'notes' });
-    this.svg.append(this.notesLayer);
+    this.keyCell = el('rect', { class: 'key-cell' });
+    this.svg.append(this.hover, this.notesLayer, this.keyCell);
     // The ruler (bar numbers) sets the cursor; the cursor is a dashed line with a marker on the ruler.
-    this.svg.append(el('rect', { class: 'ruler', x: 0, y: gridH, width: w, height: this.axisH }));
+    this.svg.append(el('rect', { class: 'ruler', x: 0, y: -this.axisH, width: w, height: this.axisH }));
     this.cursorLine = el('line', { class: 'cursor', y1: 0, y2: gridH });
     this.cursorMark = el('path', { class: 'cursor-mark' });
     this.svg.append(this.cursorLine, this.cursorMark);
@@ -408,6 +503,7 @@ export class PianoRoll {
     this.playhead = el('line', { class: 'playhead', y1: 0, y2: gridH, visibility: 'hidden' });
     this.svg.append(this.playhead);
     this.drawNotes();
+    if (this.scroller.scrollLeft !== this.keptScroll) this.scroller.scrollLeft = this.keptScroll;
   }
 
   /** Left edge (px) of a note as it sounds, i.e. after swing. */
@@ -421,12 +517,12 @@ export class PianoRoll {
     const rows = NOTE_NAMES.length;
     const pad = Math.min(2, this.cellW * 0.12);
     // Chords the player probably cannot sound are drawn in the accent colour,
-    // with a short bar under them on the step axis.
+    // with a short bar above them on the ruler.
     const crowded = crowdedTimes(s);
     for (const { t } of crowded) {
       const x = (t / TICKS_PER_STEP) * this.cellW;
       this.notesLayer.append(
-        el('line', { class: 'crowd', x1: x + pad, x2: x + this.cellW - pad, y1: rows * this.rowH + 2, y2: rows * this.rowH + 2 }),
+        el('line', { class: 'crowd', x1: x + pad, x2: x + this.cellW - pad, y1: -2, y2: -2 }),
       );
     }
     const tight = this.opts.tooClose?.(s) ?? new Set<Note>();
@@ -538,7 +634,7 @@ export class PianoRoll {
 
   private local(e: PointerEvent | MouseEvent): { x: number; y: number } {
     const rect = this.svg.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top - this.axisH };
   }
 
   /** [pitch, step] of the grid cell under the pointer. */
@@ -597,13 +693,14 @@ export class PianoRoll {
   }
 
   private onRuler(e: PointerEvent): boolean {
-    const { y } = this.local(e);
-    const gridH = NOTE_NAMES.length * this.rowH;
-    return y >= gridH && y <= gridH + this.axisH + 4;
+    return this.local(e).y < 0;
   }
 
   private down(e: PointerEvent): void {
     cancelAnimationFrame(this.glide);
+    this.showHover(null);
+    // Take the focus off any text field, so Delete and the arrows act on the pins.
+    this.svg.focus({ preventScroll: true });
     const s = this.song;
     if (s && this.onRuler(e)) {
       // The ruler places the cursor. With touch in Scroll mode a swipe still scrolls.
@@ -699,6 +796,7 @@ export class PianoRoll {
 
   private move(e: PointerEvent): void {
     const d = this.drag;
+    if (!d && e.pointerType === 'mouse') this.showHover(this.mode === 'paint' && !this.noteAt(e) ? this.cellAt(e) : null);
     if (!d || d.id !== e.pointerId || !this.song) return;
     switch (d.kind) {
       case 'tap': {
