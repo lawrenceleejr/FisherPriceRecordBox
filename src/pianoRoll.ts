@@ -697,10 +697,10 @@ export class PianoRoll {
 
   // ---------------------------------------------------------------- pointer handling
 
-  /** Tick under the pointer, snapped like a drag, for placing the cursor. */
+  /** Tick under the pointer, on the nearest whole step, for placing the cursor. */
   private tickAt(e: PointerEvent): number {
     const raw = (this.local(e).x / this.cellW) * TICKS_PER_STEP;
-    return Math.max(0, Math.round(raw / this.snap) * this.snap);
+    return Math.max(0, Math.round(raw / TICKS_PER_STEP) * TICKS_PER_STEP);
   }
 
   private onRuler(e: PointerEvent): boolean {

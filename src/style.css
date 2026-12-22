@@ -411,7 +411,7 @@ body.phone .menu-items .key { display: none; }
 .dock > * { max-width: 640px; margin-inline: auto; }
 .dock .kb-host { margin: 0 auto 8px; }
 .dock .kb-key { height: 58px; }
-.dock-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding-bottom: 2px; }
+.dock-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding-bottom: 8px; }
 .dock-grid > *, .dock-grid .zoom > *, .dock-grid .sel-bar > * { width: auto; min-width: 0; margin: 0; }
 .dock-grid .zoom, .dock-grid .sel-bar { display: contents; }
 .dock-grid .zoom-level, .dock-grid .move-by .txt, .dock-grid #kb-toggle .txt { display: none; }
@@ -431,12 +431,11 @@ body.phone .menu-items .key { display: none; }
 .dock.has-pins #undo { order: 5; }
 .dock.has-pins .sel-bar > :is(#sel-snap, #sel-copy, #sel-cut, #sel-paste, #sel-delete) { order: 6; }
 .dock.has-pins :is(#redo, #kb-toggle, .zoom, .tabs) { display: none; }
-.dock.has-pins .dock-grid { padding-bottom: 8px; }
 body.phone:not([data-view='melody']) .dock :is(.dock-grid, .kb-host) { display: none; }
 body.phone:not([data-view='melody']) .dock .tabs { display: flex; }
 body.phone:not([data-view='melody']) .dock { padding-top: 0; }
 .dock .tabs { gap: 0; }
-.dock .tabs a { flex: 1; text-align: center; padding: 0; line-height: 46px; font-size: 0.95rem; }
+.dock .tabs a { flex: 1; text-align: center; padding: 0; line-height: 50px; font-size: 0.95rem; }
 .dock .tabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px var(--ink); }
 body.phone .viewer-host { height: min(300px, 40vh); }
 body.phone .export .primary { flex: 1 1 100%; }
