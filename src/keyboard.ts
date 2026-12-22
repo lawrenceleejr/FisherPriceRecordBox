@@ -34,7 +34,10 @@ export class Keyboard {
         key.dataset.index = String(i);
         key.setAttribute('role', 'button');
         key.setAttribute('aria-label', notes[i].name);
-        key.textContent = notes[i].name;
+        key.append(
+          Object.assign(document.createElement('span'), { textContent: notes[i].name }),
+          Object.assign(document.createElement('small'), { className: 'kb-heard' }),
+        );
         this.keys[i] = key;
         row.append(key);
       }
@@ -46,6 +49,16 @@ export class Keyboard {
       this.el.addEventListener(t, (e) => this.up(e));
     // No long-press menu, text selection or double-tap zoom on the keys.
     this.el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** Under each key, the note it is heard as when transposed; null when it sounds as named. */
+  setHeard(names: string[] | null): void {
+    this.el.classList.toggle('transposed', !!names);
+    this.keys.forEach((key, i) => {
+      key.querySelector('small')!.textContent = names?.[i] ?? '';
+      const name = key.querySelector('span')!.textContent!;
+      key.setAttribute('aria-label', names ? `${name}, sounds ${names[i]}` : name);
+    });
   }
 
   private keyAt(x: number, y: number): number | null {

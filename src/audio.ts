@@ -25,7 +25,7 @@ function retire(): void {
 if (typeof document !== 'undefined') {
   const hide = () => {
     stale = true;
-    mediaUnlocked = false; // re-assert the media audio category on return
+    mediaUnlocked = false; // re-assert the audio mode on return
     void ctx?.suspend().catch(() => {});
   };
   document.addEventListener('visibilitychange', () => document.hidden && hide());
@@ -38,6 +38,7 @@ function audio(): { ctx: AudioContext; out: GainNode } {
   stale = false;
   if (!ctx) {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    applySession(); // before the context exists, so it never starts in the wrong mode
     ctx = new AC();
     master = ctx.createGain();
     master.gain.value = 0.5;
@@ -51,11 +52,32 @@ function audio(): { ctx: AudioContext; out: GainNode } {
 
 // ------------------------------------------------------------------ mobile unlock
 //
-// iOS mutes Web Audio when the ring/silent switch is on, because pages default to
-// the "ambient" audio category. Declaring "playback" (Safari 17+) or playing an
-// HTML media element once (older iOS) moves the page into the media category,
-// which ignores the switch like any video does. Browsers also only allow audio
-// to start inside a tap, so everything here runs from a user gesture.
+// iOS gives a page one of two behaviours, and nothing in between:
+//   "ambient"   mixes with music from other apps, but the silent switch mutes it;
+//   "playback"  ignores the silent switch, but pauses other apps' music.
+// Playing along matters more here, so ambient is the default. Playback is also
+// entered by playing an HTML media element (the only way before Safari 16.4), so
+// that must not happen while mixing. Browsers only allow audio to start inside a
+// tap, so unlockAudio runs from a user gesture.
+
+let mixing = true;
+
+function applySession(): void {
+  try {
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = mixing ? 'ambient' : 'playback';
+  } catch {
+    /* not supported */
+  }
+}
+
+/** Play over other apps' sound (true), or pause it and ignore the silent switch (false). */
+export function setMixing(on: boolean): void {
+  mixing = on;
+  mediaUnlocked = false;
+  stale = !!ctx; // the next tap starts afresh in the new mode
+  applySession();
+}
 
 /** A 0.1 s silent mono WAV as a data URI. */
 function silentWav(): string {
@@ -81,12 +103,8 @@ export function unlockAudio(): void {
   // inside a tap, which is when a new one is allowed to start.
   if (ctx && (ctx.state as string) === 'interrupted') retire();
   if (mediaUnlocked && ctx?.state === 'running' && !stale) return;
-  try {
-    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
-    if (session) session.type = 'playback';
-  } catch {
-    /* not supported */
-  }
+  applySession();
+  if (mixing) mediaUnlocked = true;
   if (!mediaUnlocked) {
     mediaUnlocked = true;
     const el = new Audio(silentWav());

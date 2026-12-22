@@ -381,6 +381,19 @@ export function hasOffGridNotes(song: Song): boolean {
   return soundingNotes(song).some((n) => n.t % TICKS_PER_STEP !== 0);
 }
 
+// ---------------------------------------------------------------- transposing
+
+const PITCHES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+// Minor keys are usually written with sharps here (G♯ minor, not A♭ minor).
+const MINOR_KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
+const pitchClass = (n: number, names = PITCHES) => names[((n % 12) + 12) % 12];
+
+/** Name of a MIDI note, e.g. 63 → E♭4. */
+export const midiName = (midi: number): string => `${pitchClass(midi)}${Math.floor(midi / 12) - 1}`;
+
+/** The keys the comb's notes (C major / A minor) sound in when shifted by some semitones. */
+export const keyName = (semitones: number): string => `${pitchClass(semitones)} major / ${pitchClass(semitones + 9, MINOR_KEYS)} minor`;
+
 // ---------------------------------------------------------------- polyphony
 
 /**

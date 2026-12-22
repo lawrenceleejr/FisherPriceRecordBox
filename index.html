@@ -63,6 +63,7 @@
               <select id="swing-unit" aria-label="Swing which notes"><option value="8">8ths</option><option value="16">16ths</option></select>
             </div>
             <label class="sound" title="How the preview sounds here. It does not change the record.">Sound <select id="sound"></select></label>
+            <label id="mix-row" class="mix" hidden><input id="mix" type="checkbox" checked /> <span>Play along with other apps <span class="hint">Silent mode mutes it. Turn off to hear sound in silent mode; other apps then pause.</span></span></label>
           </div>
         </div>
 
@@ -87,7 +88,14 @@
           <button id="help-btn" class="icon-btn" type="button" data-icon="help" title="How it works, and shortcuts" aria-label="How it works, and shortcuts"></button>
         </div>
 
-        <div id="kb-host" class="kb-host" hidden></div>
+        <div id="kb-host" class="kb-host" hidden>
+          <div class="transpose" role="group" aria-label="Transpose the sound" title="Match the key of a song you are playing along with. Changes what you hear here while the keyboard is open, not the record.">
+            <label for="transpose">Transpose</label>
+            <button id="transpose-down" class="icon-btn" type="button" data-icon="minus" aria-label="Down a semitone"></button>
+            <select id="transpose"></select>
+            <button id="transpose-up" class="icon-btn" type="button" data-icon="plus" aria-label="Up a semitone"></button>
+          </div>
+        </div>
 
         <div id="roll-bar" class="roll-bar">
           <div class="status">
@@ -235,6 +243,8 @@
         <dt>Select</dt><dd>Drag a box around pins, then drag or nudge them together.</dd>
         <dt>Bar numbers</dt><dd>Tap to set where Play starts and Paste lands.</dd>
         <dt>Pinch</dt><dd>Zoom the roll. The strip above it jumps along the song.</dd>
+        <dt>Keyboard</dt><dd>Plays over music from other apps. Transpose it to the song’s key to work out a tune; each key shows the note you hear underneath.</dd>
+        <dt>No sound?</dt><dd>Take the phone out of silent mode, or change that in the song settings.</dd>
       </dl>
       <dl class="for-mouse">
         <dt>Click, drag</dt><dd>Add pins (Draw), or box-select them (Select). Shift-drag box-selects in either.</dd>
@@ -246,7 +256,7 @@
         <dt><kbd>Enter</kbd></dt><dd>Add or remove a pin at the cursor (click the roll first)</dd>
         <dt><kbd>Ctrl/⌘</kbd> <kbd>C</kbd> <kbd>X</kbd> <kbd>V</kbd> <kbd>D</kbd></dt><dd>Copy, cut, paste at the cursor, duplicate</dd>
         <dt><kbd>Ctrl/⌘</kbd> <kbd>Z</kbd></dt><dd>Undo; with <kbd>Shift</kbd>, redo</dd>
-        <dt><kbd>A</kbd>–<kbd>K</kbd>, <kbd>Q</kbd>–<kbd>I</kbd></dt><dd>Play the notes while the keyboard is open</dd>
+        <dt><kbd>A</kbd>–<kbd>K</kbd>, <kbd>Q</kbd>–<kbd>I</kbd></dt><dd>Play the notes while the keyboard is open. Transpose it to match a song you are playing along with.</dd>
       </dl>
     </dialog>
     <script type="module" src="/src/main.ts"></script>

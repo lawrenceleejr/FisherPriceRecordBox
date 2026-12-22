@@ -167,6 +167,9 @@ select.song-title { font: 500 var(--t-l) var(--serif); min-width: 12rem; max-wid
 @media (max-width: 1230px) { .song-settings { margin-left: 0; } }
 .song-settings label, .swing { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--t-s); color: var(--muted); }
 .swing input { width: 6.5rem; }
+.song-settings .mix { color: var(--ink); align-items: flex-start; }
+.mix input { width: 1.2rem; height: 1.2rem; margin: 0.15rem 0.2rem 0 0; flex: none; }
+.mix .hint { display: block; }
 .swing output { width: 3.4rem; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.9rem; }
@@ -236,12 +239,18 @@ svg.roll-overview .ov-head { stroke: var(--accent); stroke-width: 1.5; }
 /* ---------------------------------------------------------------- keyboard */
 .kb-host { max-width: 640px; margin: 0.9rem 0 0.2rem; }
 .kb { display: flex; flex-direction: column; gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.transpose { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.transpose label { color: var(--muted); font-size: var(--t-s); margin-right: 0.3rem; }
+.transpose select { width: 14.5rem; font-variant-numeric: tabular-nums; }
 .kb-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
 .kb-key {
-  height: 52px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+  height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 6px; line-height: 1.2;
   border: 1px solid var(--hair-strong); border-radius: var(--r); background: var(--raised);
   font: 600 var(--t-s) var(--sans); color: var(--muted); cursor: pointer;
 }
+.kb-heard { display: none; font-size: var(--t-xs); font-weight: 700; color: var(--select); }
+.kb.transposed .kb-heard { display: block; }
+.kb-key.down .kb-heard { color: inherit; }
 .kb-key.kb-c { color: var(--ink); border-color: var(--control); }
 .kb-key.down { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 
@@ -420,6 +429,7 @@ body.phone .menu-items .key { display: none; }
 .dock > * { max-width: 640px; margin-inline: auto; }
 .dock .kb-host { margin: 0 auto 8px; }
 .dock .kb-key { height: 58px; }
+.dock .transpose select { flex: 1; width: auto; min-width: 0; }
 .dock-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding-bottom: 8px; }
 .dock-grid > *, .dock-grid .zoom > *, .dock-grid .sel-bar > * { width: auto; min-width: 0; margin: 0; }
 .dock-grid .zoom, .dock-grid .sel-bar { display: contents; }

@@ -49,7 +49,10 @@ duplicates, clears, deletes, imports and exports. Anything removed can be undone
 - **Without a mouse:** Tab to the roll, move with the arrow keys, and press Enter to add
   or remove a pin.
 - **Keyboard** shows just the comb's 16 notes in two rows. It is multitouch on phones;
-  on a computer A–K play the low row and Q–I the high row.
+  on a computer A–K play the low row and Q–I the high row. *Transpose* shifts what you hear
+  by up to an octave, so you can play along with a song in any key: choose its key and
+  work the tune out on the comb's notes. Each key shows the note it is heard as. This
+  only affects the sound here, while the keyboard is open; the record plays the real notes.
 - **Length** is in sixteenth notes, up to 256 (16 bars). **Swing** runs smoothly from
   straight to 85% and can be changed or removed at any time. **Sound** changes only the
   preview: *Soft*, *Toy record player*, *Music box* or *Pure tone*.
@@ -96,6 +99,10 @@ zoom and the keyboard sit above them. When pins are selected, their controls tak
 place. The page itself never zooms. A third tool, **Scroll** (the default), swipes
 along the song; tap a cell to add a pin and tap pins to select them. The strip above
 the roll shows the whole song and jumps to any part.
+
+On an iPhone or iPad the app plays over music from other apps, so you can play along
+with a song. iOS mutes sound of that kind in silent mode. To hear it in silent mode instead, turn off *Play
+along with other apps* in the song settings; other apps' music then pauses.
 
 Use *Add to Home Screen* to install it with its own icon. After one visit it works offline.
 

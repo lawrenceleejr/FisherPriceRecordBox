@@ -4,7 +4,7 @@ import { buildRecord } from '../src/geometry';
 import { applyOverrides, REISSUE, validateProfile, VINTAGE } from '../src/profiles';
 import { MIN_GAP_MM, partsFor, pinsForSide, sideStats, type RecordSpec } from '../src/record';
 import {
-  crowdedTimes, formatSteps, fromFpr, fromLibraryFile, hasOffGridNotes, isLegacyPreset, normalize, parseSteps,
+  crowdedTimes, formatSteps, fromFpr, fromLibraryFile, hasOffGridNotes, isLegacyPreset, keyName, midiName, normalize, parseSteps,
   positionLabel, presetSongs, soundingNotes, STEPS_PER_REV, swingFromPercent, swingPercent, TICKS_PER_STEP, toFpr,
   toLibraryFile,
 } from '../src/songs';
@@ -433,6 +433,16 @@ describe('centre labels', async () => {
     let found = false;
     for (let i = 2; i < p.length; i += 3) if (Math.abs(p[i] - top) < 1e-3 && Math.hypot(p[i - 2], p[i - 1]) < VINTAGE.recessD / 2) found = true;
     expect(found).toBe(true);
+  });
+});
+
+describe('transposing', () => {
+  it('names the key and the note heard', () => {
+    expect(keyName(0)).toBe('C major / A minor');
+    expect(keyName(3)).toBe('E♭ major / C minor');
+    expect(keyName(-1)).toBe('B major / G♯ minor');
+    expect(midiName(60)).toBe('C4');
+    expect(midiName(59)).toBe('B3');
   });
 });
 

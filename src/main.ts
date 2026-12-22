@@ -2,7 +2,7 @@ import './style.css';
 import fontUrl from '@fontsource/nunito/files/nunito-latin-900-normal.woff?url';
 import { parse as parseFont, type Font } from 'opentype.js';
 import { INITIALS_MAX, labelRaise, layoutLabel, type LabelLayout } from './label';
-import { audioTime, pluck, playLoop, setVoice, unlockAudio, VOICES, voiceId, type LoopEvent, type Playback } from './audio';
+import { audioTime, pluck, playLoop, setMixing, setVoice, unlockAudio, VOICES, voiceId, type LoopEvent, type Playback } from './audio';
 import { build } from './builder';
 import type { MeshData } from './geometry';
 import { PianoRoll, type Clip, type RollMode } from './pianoRoll';
@@ -12,7 +12,7 @@ import { LAYOUTS, MIN_GAP_MM, sideStats, tooCloseNotes, type Layout, type Record
 import { RecordView } from './recordView';
 import {
   cloneSong, crowdedTimes, emptySong, formatSteps, fromFpr, fromLibraryFile, fromSongFile, hasOffGridNotes,
-  isLegacyPreset, MAX_SIMULTANEOUS, newId, NOTE_NAMES, parseSteps, pinCount, positionLabel, presetSongs, resize,
+  isLegacyPreset, keyName, MAX_SIMULTANEOUS, midiName, newId, NOTE_NAMES, parseSteps, pinCount, positionLabel, presetSongs, resize,
   sameNotes, songTicks, soundingNotes, STEPS_PER_BEAT, STEPS_PER_REV, swingFromPercent, swingPercent, TICKS_PER_STEP, toFpr,
   toLibraryFile, toSongFile, type Note, type Song, type SongFile, type Swing,
 } from './songs';
@@ -207,7 +207,7 @@ const roll = new PianoRoll($('#roll-host'), {
     renderRecord();
     save();
   },
-  onNote: (n) => pluck(profile().notes[n].midi),
+  onNote: (n) => pluck(profile().notes[n].midi + heardShift()),
   onBegin: () => checkpoint(),
   onSelect: (sel) => renderSelectionBar(sel),
   onCursor: () => renderSelectionBar(),
@@ -268,6 +268,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopPlayback();
 });
 
+/** Semitones added to what the editor and keyboard play, while the keyboard is open. */
+let transpose = 0;
+const heardShift = () => ($('#kb-host').hidden ? 0 : transpose);
+
 let playback: Playback | null = null;
 let playingWhat: string | null = null;
 let playingSong: string | null = null;
@@ -288,13 +292,13 @@ function showPlaying(btn: HTMLElement, on: boolean): void {
   else btn.setAttribute('aria-label', btn.getAttribute('aria-label')!.replace(/^(Play|Stop)/, on ? 'Stop' : 'Play'));
 }
 
-const loopEvents = (song: Song): LoopEvent[] =>
-  soundingNotes(song).map((n) => ({ tick: n.t, midi: profile().notes[n.p].midi }));
+const loopEvents = (song: Song, shift: number): LoopEvent[] =>
+  soundingNotes(song).map((n) => ({ tick: n.t, midi: profile().notes[n.p].midi + shift }));
 
 /** Edits are heard while the song plays. */
 function updatePlayback(): void {
   const song = songById(playingSong);
-  if (song) playback?.update(loopEvents(song));
+  if (song) playback?.update(loopEvents(song, playingWhat === 'editor' ? heardShift() : 0));
 }
 
 /** Seconds per step for a song: from the side it is on, else a 64-step revolution. */
@@ -316,7 +320,7 @@ function play(what: string, song: Song, sideIndex: number | null): void {
   const from = sideIndex === null && song.id === state.editingId ? roll.cursor : 0;
   // One clock for the sound, the roll's playhead and the turning record, so they never drift apart.
   const ticksPerTurn = p.secondsPerRev / (secs / TICKS_PER_STEP);
-  playback = playLoop(loopEvents(song), songTicks(song), secs / TICKS_PER_STEP, (t, played) => {
+  playback = playLoop(loopEvents(song, sideIndex === null ? heardShift() : 0), songTicks(song), secs / TICKS_PER_STEP, (t, played) => {
     if (t < 0) {
       roll.setPlayhead(-1);
       recordViews.forEach((v) => v.setPosition(-1, state.reverse));
@@ -331,6 +335,19 @@ function play(what: string, song: Song, sideIndex: number | null): void {
 }
 
 playSongBtn.onclick = () => play('editor', editing(), null);
+
+// iPhones and iPads: play over other apps' music (the default), or ignore the silent switch.
+const MIX_KEY = 'fp-record-box/mix';
+const mixBox = $<HTMLInputElement>('#mix');
+const isIOS = touch && ('audioSession' in navigator || /iP(hone|ad|od)/.test(navigator.userAgent));
+$('#mix-row').hidden = !isIOS;
+try { mixBox.checked = localStorage.getItem(MIX_KEY) !== 'off'; } catch { /* storage unavailable */ }
+setMixing(mixBox.checked);
+mixBox.onchange = () => {
+  stopPlayback();
+  setMixing(mixBox.checked);
+  try { localStorage.setItem(MIX_KEY, mixBox.checked ? 'on' : 'off'); } catch { /* ignore */ }
+};
 
 // Sound for the preview: defaults to Soft (rounded, with a little tin); remembered per device.
 // v2: the default changed to Soft, so earlier choices are not carried over.
@@ -1347,13 +1364,47 @@ function renderAll(): void {
 
 const kbHost = $('#kb-host');
 const kbToggle = $<HTMLButtonElement>('#kb-toggle');
-const keyboard = new Keyboard(NOTE_NAMES.map((name) => ({ name })), (i) => pluck(profile().notes[i].midi));
+const keyboard = new Keyboard(NOTE_NAMES.map((name) => ({ name })), (i) => pluck(profile().notes[i].midi + heardShift()));
 kbHost.append(keyboard.el);
 function showKeyboard(open: boolean): void {
   kbHost.hidden = !open;
   kbToggle.setAttribute('aria-pressed', String(open));
+  updatePlayback();
 }
-kbToggle.onclick = () => showKeyboard(kbHost.hidden);
+kbToggle.onclick = () => {
+  showKeyboard(kbHost.hidden);
+  // Once: a phone in silent mode would otherwise just seem broken.
+  if (kbHost.hidden || !isIOS || !mixBox.checked) return;
+  try {
+    if (localStorage.getItem('fp-record-box/mix-hint')) return;
+    localStorage.setItem('fp-record-box/mix-hint', '1');
+    toast('You can play along with music from other apps. No sound? Take your phone out of silent mode.');
+  } catch { /* storage unavailable */ }
+};
+
+// Transposing changes only what is heard here, and only while the keyboard (and so
+// this control) is on screen; the record always plays the comb's real notes.
+const TRANSPOSE_KEY = 'fp-record-box/transpose';
+const transposeSelect = $<HTMLSelectElement>('#transpose');
+for (let n = 12; n >= -12; n--)
+  transposeSelect.append(new Option(`${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)} · ${keyName(n)}`, String(n)));
+function setTranspose(n: number): void {
+  transpose = Math.max(-12, Math.min(12, Math.round(n) || 0));
+  transposeSelect.value = String(transpose);
+  $<HTMLButtonElement>('#transpose-down').disabled = transpose === -12;
+  $<HTMLButtonElement>('#transpose-up').disabled = transpose === 12;
+  keyboard.setHeard(transpose ? profile().notes.map((x) => midiName(x.midi + transpose)) : null);
+  updatePlayback();
+  try { localStorage.setItem(TRANSPOSE_KEY, String(transpose)); } catch { /* ignore */ }
+}
+transposeSelect.onchange = () => {
+  setTranspose(Number(transposeSelect.value));
+  // After choosing with the mouse, hand the A–K and Q–I keys straight back to the keyboard.
+  if (!transposeSelect.matches(':focus-visible')) transposeSelect.blur();
+};
+$<HTMLButtonElement>('#transpose-down').onclick = () => setTranspose(transpose - 1);
+$<HTMLButtonElement>('#transpose-up').onclick = () => setTranspose(transpose + 1);
+try { setTranspose(Number(localStorage.getItem(TRANSPOSE_KEY))); } catch { setTranspose(0); }
 
 const KEY_MAP: Record<string, number> = {};
 'asdfghjk'.split('').forEach((c, i) => (KEY_MAP[c] = i));
