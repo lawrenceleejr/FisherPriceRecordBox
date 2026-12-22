@@ -161,7 +161,7 @@ button[aria-pressed='true'] { background: var(--ink); color: var(--paper); borde
 
 /* ---------------------------------------------------------------- melody */
 .song-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-select.song-title { font: 500 var(--t-l) var(--serif); min-width: 13rem; max-width: 20rem; min-height: 40px; }
+select.song-title { font: 500 var(--t-l) var(--serif); min-width: 12rem; max-width: 18rem; min-height: 40px; }
 #settings-btn { display: none; }
 .song-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.2rem; margin-left: auto; }
 @media (max-width: 1230px) { .song-settings { margin-left: 0; } }
@@ -356,6 +356,7 @@ dialog p { margin: 0 0 0.75rem; }
   .roll-scroll { overflow-x: hidden; overscroll-behavior-x: none; overscroll-behavior-y: auto; touch-action: pan-y; }
   /* iOS zooms into any field whose text is under 16px. */
   input, select, textarea { font-size: 16px !important; }
+  label.radio, label.check { min-height: var(--tap); }
   button, summary, label, select, .tabs { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   button:not(.primary, :disabled):active { background: var(--wash); }
 }

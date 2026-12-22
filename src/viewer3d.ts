@@ -11,7 +11,7 @@ export class Viewer3D {
   private camera = new THREE.PerspectiveCamera(28, 1, 1, 2000);
   private controls: OrbitControls;
   private group = new THREE.Group();
-  private material = new THREE.MeshStandardMaterial({ color: 0x5b93d3, roughness: 0.55, metalness: 0 });
+  private material = new THREE.MeshStandardMaterial({ color: 0x6fa8e8, roughness: 0.55, metalness: 0, vertexColors: true });
   private raf = 0;
   private parts = 0;
   /** 0 = side A up, 1 = turned over; `flipTo` is where the flip is heading. */
@@ -24,7 +24,7 @@ export class Viewer3D {
     this.renderer.domElement.setAttribute('role', 'img');
     host.append(this.renderer.domElement);
     // A low raking light so the pins and lettering cast readable shading.
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8090a8, 1.1));
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8090a8, 1.6));
     const key = new THREE.DirectionalLight(0xffffff, 2.6);
     key.position.set(-150, 110, 80);
     this.scene.add(key, this.group);
@@ -83,6 +83,15 @@ export class Viewer3D {
       geo.setIndex(new THREE.BufferAttribute(m.indices, 1));
       const flat = geo.toNonIndexed();
       flat.computeVertexNormals();
+      // Shade by depth below the nearer face, so grooves, label and lettering read at a glance.
+      const pos = flat.getAttribute('position');
+      const shade = new Float32Array(pos.count * 3);
+      for (let v = 0; v < pos.count; v++) {
+        const z = pos.getZ(v);
+        const depth = Math.max(0, Math.min(m.bbox.max[2] - z, z - m.bbox.min[2]));
+        shade.fill(1 - 0.5 * Math.min(1, depth / 1.2), v * 3, v * 3 + 3);
+      }
+      flat.setAttribute('color', new THREE.BufferAttribute(shade, 3));
       const mesh = new THREE.Mesh(flat, this.material);
       // Centred on its thickness, so it turns over in place.
       mesh.position.set(x + widths[i] / 2, 0, -(m.bbox.max[2] + m.bbox.min[2]) / 2);

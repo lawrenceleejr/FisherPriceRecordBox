@@ -20,100 +20,84 @@ and by default fill the whole revolution: 128 steps = 8 bars of 4/4 at about
 77 quarter notes per minute. A shorter pattern can instead repeat several times
 per turn (for example 32 steps × 4).
 
-Recordings suggest the player sounds no more than two tines at the same instant,
-so the editor flags chords of three or more notes in red. Pins that come so soon
-after the same note that they all but touch on the disc (common with fast repeated
-notes in long songs) are flagged in amber. To fix one, select a
-note and nudge it by at least ⅛ step (¼ is safer) so the chord becomes a quick strum.
+Scans of original discs show three-note chords routinely and up to six notes at once,
+so the editor only flags bigger chords (in red). Pins that follow the same note so
+closely that they all but touch on the disc are flagged in amber, because they will
+sound as one.
 
 ## Using it
 
-1. **Melody.** The piano roll works like a DAW's:
-   - Two tools: **Draw** (B) and **Select** (V). In Draw, click an empty cell to add a
-     pin (drag to add more). In Select, drag over empty space for a selection box
-     (Shift adds to the selection), click empty space to deselect, and double-click an
-     empty cell to add a pin. In both, click a pin to select it, Shift-click to add it
-     to the selection, Ctrl/⌘+A selects all. Dragging a box or pins near the roll's
-     edge scrolls it, so a selection can span the whole song.
-   - Drag selected pins to move them; *Drag snap* sets whether they snap to a step, ½ or ¼.
-   - Timing is effectively continuous (1920 ticks per sixteenth, under 1 ms). The
-     selection bar (or the keyboard) nudges pins: ← → by a step, Shift+← → by ¼,
-     Alt/Option+← → by 1/32 (about 6 ms), Alt/Option+Shift+← → by 1/128; ↑ ↓ moves to
-     another tine, Delete removes, Esc deselects. *Snap to grid* puts nudged pins back
-     on the nearest step. Set *Drag snap* to *off* to drag pins freely.
-   - Double-click or right-click a pin to delete it.
-   - *Swing* is a smooth slider from 50% (straight) to 85%: the share of each pair of
-     8ths (or 16ths) the first note gets; about 67% is a triplet feel. Notes stay on
-     the grid, so swing can be changed or removed later; the preview, the drawings and
-     the STL all follow it live.
-   - **Cursor:** click or tap the bar-number ruler under the roll (drag along it to
-     scrub), or click empty space with Select. *Play* (space bar) starts from the
-     cursor; Home puts it back at the start.
-   - **Copy and paste:** Copy (Ctrl/⌘+C) takes the selected pins as whole beats, nudges
-     included; Paste (Ctrl/⌘+V) drops them at the cursor, selects them and moves the
-     cursor past them, so pasting again continues the pattern. Cut (Ctrl/⌘+X) and
-     Duplicate (Ctrl/⌘+D, a copy straight after the selection) work too. The clipboard
-     carries across songs. On phones, Copy, Cut and Paste are in the bottom dock.
-   **Keys** opens a small keyboard with just the comb's 16 notes in two rows (low
-   notes below, high notes above). It is multitouch on phones, so chords work, and
-   sliding a finger across keys plays a glissando; on a phone it sits in the bottom
-   dock (🎹). On a computer the A–K keys play the low row and Q–I the high row.
-   *Steps* sets the pattern length. *Play* (or the space bar) previews the tune at
-   the speed the record will turn. *Sound* picks the preview voice: **Soft** (the
-   default: a rounded pluck with a little tin to it), **Toy record player** (short,
-   tinny plucks through a small plastic body, slightly out-of-tune tines and a
-   little motor wobble), **Music box** (a steel comb with a long ring) or **Pure tone**. *Edit as text* takes notes with lengths in
-   sixteenths, like `C5:4 E5+C4:2 .:2 G5:1.5` (quarter, eighth, eighth rest, and a
-   note one and a half sixteenths long).
-   **MIDI:** *Export ▾ → MIDI file* writes a `.mid` (4/4, at the tempo the record
-   plays) that opens in Ableton, Logic, GarageBand and other DAWs; swing and nudges
-   are written as real timing. *Import…* (or dropping a file on the page) reads
-   `.mid` files back. Times round to the nearest ¼ step. The comb has only 16 pitches,
-   so the import transposes the file to fit as many notes as possible exactly and moves
-   any others to the nearest comb note, then lists what it changed. Up to 16 bars
-   (256 sixteenths) fit on one turn. The record turns at a fixed speed, so a whole
-   song always takes one turn: longer songs play faster (16 bars at about 154 BPM)
-   and the import says by how much. From Ableton, export a clip with right-click →
-   *Export MIDI Clip…* or drag the clip to your desktop.
-   Songs also import and export as `.json` libraries or as Fred Murphy's `.fpr` files.
-   *Undo* and *Redo* (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z) step back through edits; one drag is one step.
-   On a phone the roll uses finger-sized cells and scrolls sideways with the note
-   names pinned on the left. Phones get a third tool, **Scroll** (the default): swipe
-   to move, tap an empty cell to add a pin and tap pins to select them for the
-   nudge buttons. **Draw** lets you drag to add and move pins, and **Select** lets you
-   drag a box over many pins for bulk changes. A strip above the roll shows the
-   whole song; drag it to jump to any part.
-2. **Record.** Pick a song for side A and side B and how many times each repeats per
-   turn. The drawings show each face at true scale. Like the originals, each centre
-   label carries the song title in raised capitals arched over the hole, with the side
-   letter below it (Nunito Black, SIL Open Font License). Long titles wrap further
-   round the hole and shrink, down to a printable size, and are shortened with "…"
-   only if they still don't fit. Side A also carries the maker's initials, small, above
-   the hole (set them under *Print as*; default LL). Turn titles off under *Print as*. *Save this record* keeps it,
-   with both songs and the print settings, on a shelf in your browser. Your
-   current work is also saved automatically, so it is still there after a reload.
-3. **Player and print.**
-   - *Vintage wind-up*: 121.2 mm (4¾″) × 4.76 mm (3/16″). Use this one.
-   - *2010+ reissue*: these records are slightly smaller and not interchangeable.
-     The numbers are an **estimate**. Measure a record and enter the values under
-     *Dimensions*. Teardowns report that the battery reissue plays songs from a chip
-     and uses the disc only to choose one, so custom pins probably won't sound on it.
-   - *Print as*: **one piece, two sides** (the default: a single double-sided disc like
-     the original, printed side A up with no supports; side B's title is engraved into
-     the back), **two halves, glued** (each face prints upward with a flat back, for the
-     best detail on both sides), or **single-sided**.
-4. **Download STL.** The STL is built in your browser with
-   [manifold](https://github.com/elalish/manifold), so the meshes are always
-   watertight. *3D preview* shows the exact meshes being exported.
+The page has three parts: **Melody**, **Record** and **Print**. The **?** button (on a
+phone, *How it works* in the ⋯ menu) lists every gesture and shortcut.
 
-### On a phone
+### Melody
 
-The page works like an app: it doesn't zoom when you pinch or tap a field, and the
-piano roll has its own zoom (− / + in the dock, or pinch the roll on an iPhone).
-Play, Undo/Redo and the controls for nudging selected pins sit in a dock at the
-bottom of the screen; song actions (New, Import, Export…) are in the ⋯ menu.
-Use *Add to Home Screen* (Safari's Share menu, or Chrome's ⋮ menu) to install it
-full screen with its own icon. It then also works offline.
+Pick a song from the title menu, or start one with *New song*. The ⋯ menu renames,
+duplicates, clears, deletes, imports and exports. Anything removed can be undone.
+
+- **Draw** (B): click a cell to add a pin, or drag to add more. Drag a pin to move it;
+  double-click or right-click to delete it.
+- **Select** (V): drag a box around pins (Shift adds to the selection). Double-click an
+  empty cell to add a pin.
+- **Selected pins** get a bar of controls: move earlier, later, up or down, snap to the
+  grid, copy, cut, paste, delete. *Move by* sets how far the arrows go and what a
+  dragged pin snaps to, from a whole step to *Fine* (1/32 step, about 6 ms).
+- **Arrow keys** move the selection by a step, with Shift ¼ step, with Alt/Option 1/32,
+  with both 1/128.
+- **Cursor:** click the bar numbers to choose where *Play* (space bar) starts and
+  where *Paste* lands. Pasting moves the cursor on, so pasting again continues the pattern.
+- **Without a mouse:** Tab to the roll, move with the arrow keys, and press Enter to add
+  or remove a pin.
+- **Keyboard** shows just the comb's 16 notes in two rows. It is multitouch on phones;
+  on a computer A–K play the low row and Q–I the high row.
+- **Length** is in sixteenth notes, up to 256 (16 bars). **Swing** runs smoothly from
+  straight to 85% and can be changed or removed at any time. **Sound** changes only the
+  preview: *Soft*, *Toy record player*, *Music box* or *Pure tone*.
+- **Edit as text** takes notes with lengths in sixteenths, like `C5:4 E5+C4:2 .:2 G5:1.5`.
+
+Edits are heard straight away while the song plays.
+
+**MIDI.** *Export MIDI* writes a `.mid` at the tempo the record plays, with swing and
+nudges as real timing. *Import…*, or dropping a file on the page, reads one back.
+Times round to the nearest ¼ step. The comb has only 16 pitches, so the import
+transposes to fit as many notes as it can, moves the rest to the nearest one, and lists
+what it changed. A song always takes one turn, so longer songs play faster (16 bars at
+about 154 BPM). From Ableton, right-click a clip and choose *Export MIDI Clip…*.
+Songs also import and export as `.json` backups and Fred Murphy's `.fpr` files.
+
+### Record
+
+Choose a song for each side and how many times it plays per turn. The drawings are true
+to scale. As on the originals, each centre label carries the song title in raised
+capitals; long titles shrink, then are shortened with "…". *Save this record* keeps
+both songs and the print settings on a shelf in your browser.
+
+### Print
+
+The 3D view shows the exact meshes you will download; drag to turn it, or press *Turn
+over* for side B. *Download STL* builds them in your browser with
+[manifold](https://github.com/elalish/manifold), so they are always watertight.
+
+- *Player:* **vintage wind-up** is 121.2 mm (4¾″) × 4.76 mm (3/16″). The **2010+
+  reissue** size is an **estimate**, so measure a record first. Teardowns report that
+  the battery reissue plays songs from a chip and uses the disc only to choose one, so
+  custom pins probably won't sound on it.
+- *Print as:* **one piece, two sides** (the default, side A up, no supports, side B's
+  title engraved), **two halves, glued** (the best detail on both sides), or
+  **single-sided**.
+- *Labels:* turn the titles off, or change the maker's initials on side A (default LL).
+- *Fit and dimensions:* adjust any measurement, recess the back label, or reverse the
+  direction.
+
+### On a phone or tablet
+
+It works like an app: Melody, Record and Print are tabs at the bottom, and Play, undo,
+zoom and the keyboard sit above them. When pins are selected, their controls take that
+place. The page itself never zooms. A third tool, **Scroll** (the default), swipes
+along the song; tap a cell to add a pin and tap pins to select them. The strip above
+the roll shows the whole song and jumps to any part.
+
+Use *Add to Home Screen* to install it with its own icon. After one visit it works offline.
 
 ### Printing tips
 
@@ -121,15 +105,16 @@ full screen with its own icon. It then also works offline.
   (except under the back recess of a one-piece record).
 - For halves, glue them back to back with short lengths of 3 mm filament
   through the drive holes to keep them aligned.
-- If a record plays backwards on your player, tick *Reverse play direction*.
+- If a record plays backwards on your player, tick *Reverse the direction*
+  under *Fit and dimensions*.
 - If the tines catch or skip, adjust *Pin width* and *Groove depth* under
-  *Dimensions*.
+  *Fit and dimensions*.
 
 ### Where things are saved
 
 Everything stays in your browser's local storage on your device. Nothing is
 uploaded. Clearing site data or using a private window removes it, so use
-*Export* to keep `.json` backups of songs you care about.
+*Back up all songs* in the ⋯ menu for songs you care about.
 
 ## Development
 

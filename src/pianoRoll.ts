@@ -448,7 +448,7 @@ export class PianoRoll {
     this.cellW = fitted * this.zoom;
     const rows = NOTE_NAMES.length;
     const w = s.length * this.cellW;
-    const h = rows * this.rowH + this.axisH;
+    const h = rows * this.rowH + this.axisH + 1; // room for the bottom line
     const gridH = rows * this.rowH;
     this.svg.setAttribute('width', String(w));
     this.svg.setAttribute('height', String(h));
