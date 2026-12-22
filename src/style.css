@@ -125,7 +125,7 @@ button.primary { background: var(--ink); border-color: var(--ink); color: var(--
 button:disabled, select:disabled, input:disabled { opacity: 0.4; cursor: default; }
 label.disabled { opacity: 0.5; }
 @media (hover: hover) {
-  button:not(:disabled):hover, .menu > summary:hover { background: var(--wash); border-color: var(--control); }
+  button:not(:disabled, [aria-pressed='true']):hover, .menu > summary:hover { background: var(--wash); border-color: var(--control); }
   button.primary:not(:disabled):hover { background: color-mix(in srgb, var(--ink) 85%, var(--paper)); border-color: transparent; }
 }
 button:not(:disabled):active { transform: translateY(1px); }
@@ -241,7 +241,7 @@ svg.roll-overview .ov-head { stroke: var(--accent); stroke-width: 1.5; }
 .kb { display: flex; flex-direction: column; gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .transpose { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .transpose label { color: var(--muted); font-size: var(--t-s); margin-right: 0.3rem; }
-.transpose select { width: 14.5rem; font-variant-numeric: tabular-nums; }
+.transpose select { width: 11.5rem; font-variant-numeric: tabular-nums; }
 .kb-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
 .kb-key {
   height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 6px; line-height: 1.2;
@@ -367,7 +367,7 @@ dialog p { margin: 0 0 0.75rem; }
   input, select, textarea { font-size: 16px !important; }
   label.radio, label.check { min-height: var(--tap); }
   button, summary, label, select, .tabs { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  button:not(.primary, :disabled):active { background: var(--wash); }
+  button:not(.primary, :disabled, [aria-pressed='true']):active { background: var(--wash); }
 }
 
 /* App layout (set by script on touch screens): one section at a time, tabs at the bottom. */

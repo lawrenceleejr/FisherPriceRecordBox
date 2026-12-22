@@ -438,9 +438,9 @@ describe('centre labels', async () => {
 
 describe('transposing', () => {
   it('names the key and the note heard', () => {
-    expect(keyName(0)).toBe('C major / A minor');
-    expect(keyName(3)).toBe('E♭ major / C minor');
-    expect(keyName(-1)).toBe('B major / G♯ minor');
+    expect(keyName(0)).toBe('C / A minor');
+    expect(keyName(3)).toBe('E♭ / C minor');
+    expect(keyName(-1)).toBe('B / G♯ minor');
     expect(midiName(60)).toBe('C4');
     expect(midiName(59)).toBe('B3');
   });

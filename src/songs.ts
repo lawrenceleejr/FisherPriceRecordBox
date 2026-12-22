@@ -392,7 +392,7 @@ const pitchClass = (n: number, names = PITCHES) => names[((n % 12) + 12) % 12];
 export const midiName = (midi: number): string => `${pitchClass(midi)}${Math.floor(midi / 12) - 1}`;
 
 /** The keys the comb's notes (C major / A minor) sound in when shifted by some semitones. */
-export const keyName = (semitones: number): string => `${pitchClass(semitones)} major / ${pitchClass(semitones + 9, MINOR_KEYS)} minor`;
+export const keyName = (semitones: number): string => `${pitchClass(semitones)} / ${pitchClass(semitones + 9, MINOR_KEYS)} minor`;
 
 // ---------------------------------------------------------------- polyphony
 
