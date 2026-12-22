@@ -425,6 +425,7 @@ body.phone .menu-items .key { display: none; }
 .dock-grid .zoom, .dock-grid .sel-bar { display: contents; }
 .dock-grid .zoom-level, .dock-grid .move-by .txt, .dock-grid #kb-toggle .txt { display: none; }
 .dock-grid button { padding: 0; }
+.dock-grid #sel-snap { margin: 0; }
 .dock-grid .sel-bar .icon-btn { border-color: var(--hair-strong); }
 .dock-grid #play-song { grid-column: span 2; }
 .dock-grid .move-by { grid-column: span 2; }
